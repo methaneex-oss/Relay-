@@ -1,0 +1,189 @@
+name: Build Android TWA APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_url:
+        description: 'Full HTTPS URL to the deployed /manifest.webmanifest'
+        required: true
+        type: string
+      package_id:
+        description: 'Reverse-DNS Android application ID (e.g. com.relayforge.app)'
+        required: true
+        default: 'com.relayforge.app'
+        type: string
+      app_name:
+        description: 'Full Android app name'
+        required: false
+        default: 'RelayForge'
+        type: string
+      launcher_name:
+        description: 'Short launcher name (max 12 chars)'
+        required: false
+        default: 'RelayForge'
+        type: string
+      theme_color:
+        description: 'Hex theme color'
+        required: false
+        default: '#0F172A'
+        type: string
+      background_color:
+        description: 'Hex splash background color'
+        required: false
+        default: '#0B1120'
+        type: string
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Bubblewrap CLI
+        run: npm install -g @bubblewrap/cli
+
+      - name: Configure Bubblewrap JDK and Android SDK paths
+        run: |
+          bubblewrap updateConfig \
+            --jdkPath="$JAVA_HOME" \
+            --androidSdkPath="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+
+      - name: Validate inputs, check public URLs, and generate twa-manifest.json
+        env:
+          MANIFEST_URL: ${{ inputs.manifest_url }}
+          PACKAGE_ID: ${{ inputs.package_id }}
+          APP_NAME: ${{ inputs.app_name || 'RelayForge' }}
+          LAUNCHER_NAME: ${{ inputs.launcher_name || 'RelayForge' }}
+          THEME_COLOR: ${{ inputs.theme_color || '#0F172A' }}
+          BACKGROUND_COLOR: ${{ inputs.background_color || '#0B1120' }}
+          KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          mkdir -p android-twa
+          node -e '
+            const fs = require("fs");
+            const manifestUrl = String(process.env.MANIFEST_URL || "").trim();
+            const packageId = String(process.env.PACKAGE_ID || "").trim();
+            const hexRe = /^#[0-9A-Fa-f]{6}$/;
+            const pkgRe = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/;
+
+            if (!manifestUrl.startsWith("https://")) {
+              throw new Error("manifest_url must start with https://");
+            }
+            const u = new URL(manifestUrl);
+            if (!pkgRe.test(packageId)) {
+              throw new Error("package_id must be a valid reverse-DNS ID like com.relayforge.app");
+            }
+            const themeColor = hexRe.test(process.env.THEME_COLOR || "") ? process.env.THEME_COLOR : "#0F172A";
+            const bgColor = hexRe.test(process.env.BACKGROUND_COLOR || "") ? process.env.BACKGROUND_COLOR : "#0B1120";
+            const appName = String(process.env.APP_NAME || "RelayForge").trim().slice(0, 50);
+            const launcherName = String(process.env.LAUNCHER_NAME || "RelayForge").trim().slice(0, 12);
+            const iconUrl = new URL("/pwa-512x512.png", manifestUrl).toString();
+            const maskableIconUrl = new URL("/pwa-maskable-512x512.png", manifestUrl).toString();
+
+            const config = {
+              packageId,
+              host: u.host,
+              name: appName,
+              launcherName,
+              display: "standalone",
+              themeColor,
+              themeColorDark: bgColor,
+              navigationColor: bgColor,
+              navigationColorDark: bgColor,
+              backgroundColor: bgColor,
+              enableNotifications: false,
+              startUrl: "/",
+              iconUrl,
+              maskableIconUrl,
+              splashScreenFadeOutDuration: 300,
+              webManifestUrl: manifestUrl,
+              fallbackType: "customtabs",
+              appVersionCode: 1,
+              appVersionName: "1.0.0",
+              shortcuts: [],
+              alphaDependencies: { enabled: false },
+              generatorApp: "bubblewrap-cli",
+              signingKey: {
+                path: "./android.keystore",
+                alias: process.env.KEYSTORE_ALIAS || "android"
+              }
+            };
+
+            (async () => {
+              for (const target of [manifestUrl, iconUrl, maskableIconUrl]) {
+                const res = await fetch(target, { redirect: "manual" });
+                if (res.status !== 200) {
+                  throw new Error(
+                    `Public HTTPS fetch failed for ${target} (HTTP ${res.status}). Publish the app publicly first — auth-gated preview URLs cannot be fetched by Bubblewrap.`
+                  );
+                }
+              }
+              fs.writeFileSync("android-twa/twa-manifest.json", JSON.stringify(config, null, 2));
+              console.log("Generated android-twa/twa-manifest.json for", u.host);
+            })().catch((err) => {
+              console.error(err.message);
+              process.exit(1);
+            });
+          '
+
+      - name: Decode signing keystore or generate temporary test keystore
+        working-directory: android-twa
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android.keystore
+          else
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret found. Generating a temporary TEST keystore (do not use for Google Play updates)."
+            keytool -genkeypair -v -keystore android.keystore \
+              -alias "${KEYSTORE_ALIAS:-android}" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "${KEYSTORE_PASSWORD:-android}" \
+              -keypass "${KEY_PASSWORD:-android}" \
+              -dname "CN=RelayForge, OU=Mobile, O=RelayForge, L=City, S=State, C=US"
+          fi
+
+      - name: Update Gradle project and build signed APK / AAB
+        working-directory: android-twa
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'android' }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'android' }}
+        run: |
+          bubblewrap update --skipVersionUpgrade
+          bubblewrap build --skipPwaValidation
+
+      - name: Print signing SHA-256 fingerprint (set ANDROID_APP_PACKAGE and ANDROID_SHA256_FINGERPRINTS)
+        working-directory: android-twa
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'android' }}
+          KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'android' }}
+        run: |
+          keytool -list -v -keystore android.keystore -alias "${KEYSTORE_ALIAS:-android}" -storepass "$KEYSTORE_PASSWORD" | grep SHA256 || true
+
+      - name: Upload signed Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: relayforge-android-twa
+          path: |
+            android-twa/*.apk
+            android-twa/*.aab
+            android-twa/app/build/outputs/**/*.apk
+            android-twa/app/build/outputs/**/*.aab

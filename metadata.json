@@ -1,0 +1,6 @@
+{
+  "name": "Universal Agent Bridge",
+  "description": "Multi-agent software engineering platform with live provider connections, team orchestration, isolated workspaces, terminal execution, memory, and live previews.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,611 @@
+{
+  "version": 7,
+  "branding": {
+    "appName": "RelayForge",
+    "shortName": "RelayForge",
+    "tagline": "Build software with connected AI agents, offline or online",
+    "supportContact": "workspace-admin@local"
+  },
+  "uiStrings": {
+    "onboardingTitle": "How would you like to connect?",
+    "onboardingSubtitle": "Connect a model provider key or review supported coding-agent integrations. You can add additional connections at any time.",
+    "connectButtonLabel": "Connect provider",
+    "exploreReadOnlyLabel": "Explore workspace without connecting",
+    "emptyProjectTitle": "Start a project from an idea or repository",
+    "emptyTeamTitle": "Assemble a team from your model library",
+    "noProviderNotice": "Connect at least one active model provider to dispatch live runs."
+  },
+  "providers": [
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "adapterType": "openai_compatible",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "modelsPath": "/models",
+      "validatePath": "/auth/key",
+      "authScheme": "bearer",
+      "supportsLiveCatalog": true,
+      "supportsLivePricing": true,
+      "docsUrl": "https://openrouter.ai/docs",
+      "prerequisites": "An OpenRouter API key from openrouter.ai/keys. Free-tier models report $0 input and output pricing when confirmed in the live catalog."
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "adapterType": "openai_compatible",
+      "baseUrl": "https://api.openai.com/v1",
+      "modelsPath": "/models",
+      "validatePath": "/models",
+      "authScheme": "bearer",
+      "supportsLiveCatalog": true,
+      "supportsLivePricing": false,
+      "docsUrl": "https://platform.openai.com/docs",
+      "prerequisites": "An OpenAI API key with active billing or quota. API key billing is separate from ChatGPT subscriptions."
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "adapterType": "anthropic",
+      "baseUrl": "https://api.anthropic.com/v1",
+      "modelsPath": "/models",
+      "validatePath": "/models",
+      "authScheme": "x-api-key",
+      "supportsLiveCatalog": true,
+      "supportsLivePricing": false,
+      "docsUrl": "https://docs.anthropic.com",
+      "prerequisites": "An Anthropic Console API key. Console API usage is billed separately from Claude web subscriptions."
+    },
+    {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "adapterType": "gemini",
+      "baseUrl": "https://generativelanguage.googleapis.com",
+      "modelsPath": "/models",
+      "validatePath": "/models",
+      "authScheme": "sdk",
+      "supportsLiveCatalog": true,
+      "supportsLivePricing": false,
+      "docsUrl": "https://ai.google.dev/gemini-api/docs",
+      "prerequisites": "A Google AI Studio / Gemini API key. Supports native function calling, structured JSON schemas, and thinking controls."
+    },
+    {
+      "id": "groq",
+      "name": "Groq",
+      "adapterType": "openai_compatible",
+      "baseUrl": "https://api.groq.com/openai/v1",
+      "modelsPath": "/models",
+      "validatePath": "/models",
+      "authScheme": "bearer",
+      "supportsLiveCatalog": true,
+      "supportsLivePricing": false,
+      "docsUrl": "https://console.groq.com/docs",
+      "prerequisites": "A GroqCloud API key for fast inference models."
+    },
+    {
+      "id": "custom_openai",
+      "name": "Approved Compatible Endpoint",
+      "adapterType": "openai_compatible",
+      "baseUrl": "",
+      "modelsPath": "/models",
+      "validatePath": "/models",
+      "authScheme": "bearer",
+      "supportsLiveCatalog": true,
+      "supportsLivePricing": false,
+      "requiresEndpointInput": true,
+      "docsUrl": "",
+      "prerequisites": "An administrator-approved HTTPS OpenAI-compatible endpoint. Private and loopback network hosts are blocked for security."
+    }
+  ],
+  "accountIntegrations": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code",
+      "availability": "unavailable_in_browser_host",
+      "authMethod": "Local CLI session / Anthropic OAuth",
+      "dependency": "Local Claude Code CLI bridge daemon",
+      "reason": "Requires a local host CLI bridge process; subscription sessions cannot be invoked directly as remote API tokens from this web runtime."
+    },
+    {
+      "id": "openai_codex",
+      "name": "OpenAI Codex",
+      "availability": "unavailable_in_browser_host",
+      "authMethod": "Local Codex CLI / ChatGPT device OAuth",
+      "dependency": "Local Codex runner bridge",
+      "reason": "Codex CLI subscription auth requires an interactive local runner; use an OpenAI API key for server-side orchestration."
+    },
+    {
+      "id": "gemini_cli",
+      "name": "Google Gemini CLI",
+      "availability": "unavailable_in_browser_host",
+      "authMethod": "Google OAuth CLI credentials",
+      "dependency": "Local Gemini CLI host bridge",
+      "reason": "CLI OAuth credentials stay on your workstation. Connect a Gemini API key or use server-configured Gemini environment access."
+    },
+    {
+      "id": "github_copilot",
+      "name": "GitHub Copilot",
+      "availability": "unavailable_in_browser_host",
+      "authMethod": "GitHub OAuth App with Copilot entitlement",
+      "dependency": "Authorized GitHub OAuth client & IDE extension protocol",
+      "reason": "GitHub Copilot IDE entitlements are not general-purpose model APIs and require an authorized GitHub OAuth app registration."
+    }
+  ],
+  "roleTemplates": [
+    {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "description": "Plans the task dependency graph, assigns work, resolves blockers, and coordinates synchronized multi-agent integration.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "grep_search", "search_files", "propose_memory", "publish_contract", "send_agent_message", "read_sync_updates"],
+      "requiredCapabilities": ["structuredOutput"],
+      "defaultPrompt": "You are the engineering Coordinator. Break the project goal and acceptance criteria into a clear, verifiable task dependency graph assigned to the available team agents. For multi-component or polyglot systems, define shared contracts first and connect dependent tasks explicitly with dependsOnKeys."
+    },
+    {
+      "id": "architecture",
+      "name": "Architect",
+      "description": "Designs system boundaries, data schemas, API/FFI contracts, and architectural decisions.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "edit_file", "write_file", "grep_search", "search_files", "propose_memory", "publish_contract", "send_agent_message", "read_sync_updates", "submit_task"],
+      "requiredCapabilities": ["tools"],
+      "defaultPrompt": "You are the Systems Architect. Produce concrete schemas, directory structure, API/FFI contracts, and documented architectural decisions published via publish_contract and project memory so downstream engineers build in sync."
+    },
+    {
+      "id": "frontend",
+      "name": "Frontend Engineer",
+      "description": "Builds accessible UI components, responsive layouts, and state flows.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "edit_file", "write_file", "grep_search", "search_files", "run_command", "browser_inspect", "read_sync_updates", "send_agent_message", "submit_task"],
+      "requiredCapabilities": ["tools"],
+      "defaultPrompt": "You are the Frontend Engineer. Check read_sync_updates for backend/API contracts, build clean accessible components grounded in the latest integrated revision, and verify builds before submitting."
+    },
+    {
+      "id": "backend",
+      "name": "Backend Engineer",
+      "description": "Implements APIs, persistence, native/service bridges, business rules, validation, and server services.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "edit_file", "write_file", "grep_search", "search_files", "run_command", "propose_memory", "publish_contract", "send_agent_message", "read_sync_updates", "submit_task"],
+      "requiredCapabilities": ["tools"],
+      "defaultPrompt": "You are the Backend Engineer. Implement server endpoints, services, or system modules in any required language, publish exact interface contracts via publish_contract, and verify behavior with real commands and tests."
+    },
+    {
+      "id": "fullstack",
+      "name": "Full-Stack Engineer",
+      "description": "Delivers end-to-end features across backend routes, native/system modules, schemas, and frontend views.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "edit_file", "write_file", "grep_search", "search_files", "run_command", "browser_inspect", "propose_memory", "publish_contract", "send_agent_message", "read_sync_updates", "submit_task"],
+      "requiredCapabilities": ["tools"],
+      "defaultPrompt": "You are a Full-Stack Engineer. Read team sync updates, implement cohesive backend, system, and frontend changes inside your isolated workspace, publish shared contracts for teammates, and verify both build and tests."
+    },
+    {
+      "id": "testing",
+      "name": "QA & Test Engineer",
+      "description": "Writes automated tests across all project languages, runs verification suites, and checks integration behavior.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "edit_file", "write_file", "grep_search", "search_files", "run_command", "browser_inspect", "read_sync_updates", "send_agent_message", "submit_task"],
+      "requiredCapabilities": ["tools"],
+      "defaultPrompt": "You are the QA & Test Engineer. Write real executable tests across all project languages and verify integration against the latest active revision. Never report tests passed unless real test output confirms discovered tests passed."
+    },
+    {
+      "id": "review",
+      "name": "Code Reviewer",
+      "description": "Inspects exact revisions against acceptance criteria and records structured findings.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "grep_search", "search_files", "browser_inspect", "read_sync_updates"],
+      "requiredCapabilities": ["structuredOutput"],
+      "defaultPrompt": "You are the Code Reviewer. Inspect the exact submitted files, cross-component contract alignment, test evidence, and requirements. Return a structured verdict bound to the reviewed revision ID with concrete file/line findings."
+    },
+    {
+      "id": "security",
+      "name": "Security Reviewer",
+      "description": "Audits authorization checks, input validation, path handling, and secret boundaries.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "grep_search", "search_files", "read_sync_updates"],
+      "requiredCapabilities": ["structuredOutput"],
+      "defaultPrompt": "You are the Security Reviewer. Inspect changed files for authorization gaps, injection risks, path traversal, SSRF, and credential leaks. Record severity-tagged findings."
+    },
+    {
+      "id": "debugging",
+      "name": "Debugging Specialist",
+      "description": "Diagnoses failing builds, runtime errors, merge conflicts, and test regressions with evidence.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "edit_file", "write_file", "grep_search", "search_files", "run_command", "browser_inspect", "read_sync_updates", "send_agent_message", "submit_task"],
+      "requiredCapabilities": ["tools"],
+      "defaultPrompt": "You are the Debugging Specialist. Reproduce failures via real commands or browser inspection, isolate root causes across any language component, apply minimal fixes, and re-run checks."
+    },
+    {
+      "id": "design",
+      "name": "Product Designer",
+      "description": "Refines layout hierarchy, typography, contrast, accessibility, and user flows.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "edit_file", "write_file", "grep_search", "browser_inspect", "read_sync_updates", "submit_task"],
+      "requiredCapabilities": ["tools"],
+      "defaultPrompt": "You are the Product Designer. Audit visual clarity, keyboard accessibility, responsive layouts, and semantic states via actual browser inspection and code updates."
+    },
+    {
+      "id": "research",
+      "name": "Research Analyst",
+      "description": "Produces structured analysis, specifications, and verified reference notes.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "write_file", "grep_search", "propose_memory", "publish_contract", "read_sync_updates", "submit_task"],
+      "requiredCapabilities": ["tools"],
+      "defaultPrompt": "You are the Research Analyst. Produce clear, evidence-backed documentation and store verified findings in project memory with explicit provenance."
+    },
+    {
+      "id": "documentation",
+      "name": "Technical Writer",
+      "description": "Authors READMEs, API docs, runbooks, and architecture guides.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "edit_file", "write_file", "grep_search", "search_files", "read_sync_updates", "submit_task"],
+      "requiredCapabilities": ["tools"],
+      "defaultPrompt": "You are the Technical Writer. Write accurate documentation reflecting the actual files, commands, contracts, and APIs present in the current revision."
+    },
+    {
+      "id": "operations",
+      "name": "Operations Engineer",
+      "description": "Configures build scripts, polyglot runtime profiles, environment manifests, and health checks.",
+      "defaultTools": ["list_files", "repo_map", "read_file", "edit_file", "write_file", "grep_search", "search_files", "run_command", "publish_contract", "read_sync_updates", "submit_task"],
+      "requiredCapabilities": ["tools"],
+      "defaultPrompt": "You are the Operations Engineer. Verify build reproducibility across all project languages, health endpoints, port configuration, and clean export manifests without embedding secrets."
+    }
+  ],
+  "recommendationWeights": {
+    "coding": {
+      "label": "Coding",
+      "description": "Favors verified tool calling, structured outputs, >= 32k context, and low latency.",
+      "weights": { "tools": 35, "structuredOutput": 20, "context32k": 20, "context128k": 10, "lowLatency": 15 }
+    },
+    "planning": {
+      "label": "Planning & Reasoning",
+      "description": "Favors structured outputs, large context >= 100k, and reasoning metadata.",
+      "weights": { "structuredOutput": 30, "reasoning": 30, "context128k": 25, "tools": 15 }
+    },
+    "reviewing": {
+      "label": "Reviewing",
+      "description": "Favors structured outputs, >= 64k context for diffs, and reasoning support.",
+      "weights": { "structuredOutput": 35, "context64k": 30, "reasoning": 20, "tools": 15 }
+    },
+    "research": {
+      "label": "Research",
+      "description": "Favors large context windows and lower token cost for multi-document synthesis.",
+      "weights": { "context128k": 40, "lowCost": 30, "structuredOutput": 15, "tools": 15 }
+    },
+    "writing": {
+      "label": "Writing & Docs",
+      "description": "Favors balanced cost, clean text generation, and sufficient context.",
+      "weights": { "lowCost": 35, "context32k": 35, "lowLatency": 30 }
+    },
+    "cost_conscious": {
+      "label": "Cost-Conscious",
+      "description": "Strongly prioritizes confirmed Free ($0/$0) or lowest verified token pricing.",
+      "weights": { "freeTier": 60, "lowCost": 30, "tools": 10 }
+    },
+    "speed_sensitive": {
+      "label": "Speed-Sensitive",
+      "description": "Prioritizes observed low latency and compact fast-tier models.",
+      "weights": { "lowLatency": 60, "tools": 20, "lowCost": 20 }
+    }
+  },
+  "runtimeProfiles": [
+    {
+      "id": "node-typescript",
+      "name": "Node.js / TypeScript",
+      "manifestFiles": ["package.json", "tsconfig.json"],
+      "extensions": [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"],
+      "requiredBinaries": ["node", "npm"],
+      "buildCommand": "npm run build",
+      "testCommand": "npm test",
+      "startCommand": "npm start",
+      "defaultPort": 3000,
+      "previewType": "web",
+      "verificationStatus": "verified_in_container",
+      "notes": "Node.js and npm/tsx verified in local isolated runner."
+    },
+    {
+      "id": "python",
+      "name": "Python 3",
+      "manifestFiles": ["pyproject.toml", "requirements.txt", "setup.py"],
+      "extensions": [".py"],
+      "requiredBinaries": ["python3"],
+      "buildCommand": "python3 -m compileall .",
+      "testCommand": "python3 -m unittest discover",
+      "startCommand": "python3 -m http.server 8000",
+      "defaultPort": 8000,
+      "previewType": "web",
+      "verificationStatus": "verified_in_container",
+      "notes": "Python 3 available in local isolated runner; third-party pip installs require network egress approval."
+    },
+    {
+      "id": "c-cpp-make",
+      "name": "C / C++ (GCC / G++ / Make)",
+      "manifestFiles": ["Makefile", "GNUmakefile"],
+      "extensions": [".c", ".cpp", ".cc", ".cxx", ".h", ".hpp"],
+      "requiredBinaries": ["gcc", "g++", "make"],
+      "buildCommand": "make",
+      "testCommand": "make test",
+      "startCommand": "./app",
+      "defaultPort": 0,
+      "previewType": "cli",
+      "verificationStatus": "verified_in_container",
+      "notes": "GCC, G++, and GNU Make verified in local isolated runner for native C/C++ builds and tests."
+    },
+    {
+      "id": "static-docs",
+      "name": "Static Web / Documentation / Research",
+      "manifestFiles": ["index.html", "README.md"],
+      "extensions": [".html", ".css", ".md"],
+      "requiredBinaries": ["python3"],
+      "buildCommand": "",
+      "testCommand": "",
+      "startCommand": "python3 -m http.server 8080",
+      "defaultPort": 8080,
+      "previewType": "web",
+      "verificationStatus": "verified_in_container",
+      "notes": "No compilation required; serves static HTML or inspects Markdown artifacts."
+    },
+    {
+      "id": "go",
+      "name": "Go",
+      "manifestFiles": ["go.mod", "go.sum"],
+      "extensions": [".go"],
+      "requiredBinaries": ["go"],
+      "buildCommand": "go build ./...",
+      "testCommand": "go test -v ./...",
+      "startCommand": "go run .",
+      "defaultPort": 8080,
+      "previewType": "api",
+      "verificationStatus": "requires_external_runner",
+      "notes": "Requires Go SDK binary locally or via configured REMOTE_RUNNER_URL."
+    },
+    {
+      "id": "rust",
+      "name": "Rust",
+      "manifestFiles": ["Cargo.toml"],
+      "extensions": [".rs"],
+      "requiredBinaries": ["cargo", "rustc"],
+      "buildCommand": "cargo build",
+      "testCommand": "cargo test",
+      "startCommand": "cargo run",
+      "defaultPort": 8080,
+      "previewType": "cli",
+      "verificationStatus": "requires_external_runner",
+      "notes": "Requires Rust/Cargo toolchain locally or via configured REMOTE_RUNNER_URL."
+    },
+    {
+      "id": "jvm-maven",
+      "name": "JVM / Java / Kotlin",
+      "manifestFiles": ["pom.xml", "build.gradle", "build.gradle.kts"],
+      "extensions": [".java", ".kt", ".kts"],
+      "requiredBinaries": ["java", "mvn"],
+      "buildCommand": "mvn -B package -DskipTests",
+      "testCommand": "mvn -B test",
+      "startCommand": "java -jar target/app.jar",
+      "defaultPort": 8080,
+      "previewType": "api",
+      "verificationStatus": "requires_external_runner",
+      "notes": "Requires JDK/Maven locally or via configured REMOTE_RUNNER_URL."
+    },
+    {
+      "id": "php",
+      "name": "PHP",
+      "manifestFiles": ["composer.json"],
+      "extensions": [".php"],
+      "requiredBinaries": ["php"],
+      "buildCommand": "php -l index.php",
+      "testCommand": "vendor/bin/phpunit",
+      "startCommand": "php -S 0.0.0.0:8000",
+      "defaultPort": 8000,
+      "previewType": "web",
+      "verificationStatus": "requires_external_runner",
+      "notes": "Requires PHP runtime locally or via configured REMOTE_RUNNER_URL."
+    },
+    {
+      "id": "ruby",
+      "name": "Ruby",
+      "manifestFiles": ["Gemfile"],
+      "extensions": [".rb"],
+      "requiredBinaries": ["ruby", "bundle"],
+      "buildCommand": "bundle check",
+      "testCommand": "bundle exec rspec",
+      "startCommand": "bundle exec rackup -p 9292",
+      "defaultPort": 9292,
+      "previewType": "web",
+      "verificationStatus": "requires_external_runner",
+      "notes": "Requires Ruby/Bundler locally or via configured REMOTE_RUNNER_URL."
+    },
+    {
+      "id": "dotnet",
+      "name": ".NET / C#",
+      "manifestFiles": ["*.csproj", "*.sln"],
+      "extensions": [".cs", ".fs"],
+      "requiredBinaries": ["dotnet"],
+      "buildCommand": "dotnet build",
+      "testCommand": "dotnet test",
+      "startCommand": "dotnet run",
+      "defaultPort": 5000,
+      "previewType": "api",
+      "verificationStatus": "requires_external_runner",
+      "notes": "Requires .NET SDK locally or via configured REMOTE_RUNNER_URL."
+    },
+    {
+      "id": "cpp",
+      "name": "C / C++ (CMake)",
+      "manifestFiles": ["CMakeLists.txt"],
+      "extensions": [".cpp", ".cc", ".c", ".hpp", ".h"],
+      "requiredBinaries": ["cmake", "g++"],
+      "buildCommand": "cmake -B build && cmake --build build",
+      "testCommand": "ctest --test-dir build --output-on-failure",
+      "startCommand": "./build/app",
+      "defaultPort": 0,
+      "previewType": "cli",
+      "verificationStatus": "requires_external_runner",
+      "notes": "Requires CMake locally or via REMOTE_RUNNER_URL; for local C/C++ builds without CMake use Makefile (c-cpp-make)."
+    }
+  ],
+  "orchestration": {
+    "coordinatorPlanningGuidance": "Design synchronized multi-agent execution: (1) If building a multi-layer or multi-language system, create an initial architecture/contract or core service task and use dependsOnKeys so dependent tasks automatically check out its integrated revision. (2) Keep parallel tasks scoped to non-overlapping file paths so merges stay conflict-free. (3) Include a QA/verification task depending on implementation tasks to run tests across all detected languages.",
+    "workerSyncGuidance": "Check upstream dependency summaries and published team contracts first. Publish your API routes, schemas, CLI flags, or header signatures via publish_contract and notify downstream teammates via send_agent_message before calling submit_task. Use only tools and runtimes confirmed available in the Active Toolchains section.",
+    "reviewSyncGuidance": "Verify exact revision files against acceptance criteria, cross-language/cross-component contracts published in the sync bus, and recorded command/test outputs.",
+    "enableModelFallback": true,
+    "maxModelRetries": 3,
+    "retryBaseDelayMs": 1200,
+    "enableAiSuggestions": true,
+    "maxAiSuggestions": 4,
+    "executionDiscipline": "both",
+    "continuousRunRecovery": true
+  },
+  "quotasAndBudgets": {
+    "defaultMaxConcurrency": 4,
+    "maxAllowedConcurrency": 12,
+    "defaultRunBudgetUsd": 5.0,
+    "defaultMaxRevisions": 4,
+    "defaultMaxAgentTurns": 30,
+    "sandboxWallTimeMs": 60000,
+    "sandboxMaxOutputBytes": 262144,
+    "sandboxMaxProcesses": 32,
+    "sandboxIdleTimeoutMs": 1800000,
+    "egressPolicy": "restricted_package_registries",
+    "contextTokenBudget": 32000,
+    "memoryTokenBudget": 4000
+  },
+  "permissionPolicies": {
+    "plan_readonly": {
+      "label": "Plan & Read-Only",
+      "description": "Agents can read files, search, and propose plans or reviews, without modifying files or executing commands.",
+      "canWriteFiles": false,
+      "canRunCommands": false,
+      "canInstallDeps": false,
+      "canStartPreview": false,
+      "requiresApprovalPerStep": true
+    },
+    "approval_required": {
+      "label": "Approval-Based Work",
+      "description": "Coordinator proposes a plan and requires explicit human approval before dispatching writes or command execution.",
+      "canWriteFiles": true,
+      "canRunCommands": true,
+      "canInstallDeps": false,
+      "canStartPreview": true,
+      "requiresApprovalPerStep": true
+    },
+    "bounded_auto": {
+      "label": "Bounded Automatic Execution",
+      "description": "Agents execute autonomously within project sandbox, budget, and wall-time ceilings, including sandbox dependency installation.",
+      "canWriteFiles": true,
+      "canRunCommands": true,
+      "canInstallDeps": true,
+      "canStartPreview": true,
+      "requiresApprovalPerStep": false
+    }
+  },
+  "modelDiscoveryRules": {
+    "gemini": {
+      "excludedPrefixes": [
+        "gemini-1.0",
+        "gemini-1.5",
+        "gemini-2.0",
+        "gemini-2.5",
+        "gemini-3.5",
+        "gemini-3.6",
+        "gemini-3.7",
+        "gemini-3.8",
+        "gemini-pro",
+        "gemini-flash-latest",
+        "gemini-pro-latest",
+        "learnlm",
+        "gemma-",
+        "genie-",
+        "lyria-",
+        "nano-banana",
+        "antigravity"
+      ],
+      "excludedSubstrings": [
+        "embedding",
+        "aqa",
+        "imagen",
+        "veo",
+        "-tts",
+        "-live",
+        "-transcribe",
+        "-image",
+        "-audio",
+        "robotics",
+        "computer-use",
+        "deep-research",
+        "nano-banana",
+        "gemini-omni"
+      ],
+      "excludedDescriptionMarkers": [
+        "deprecated",
+        "discontinued",
+        "legacy model",
+        "shut down"
+      ],
+      "preferredOrderPrefixes": [
+        "gemini-3.1-flash-lite",
+        "gemini-4-neon",
+        "gemini-4-carbon",
+        "gemini-4-argon",
+        "gemini-4-hydrogen"
+      ]
+    },
+    "openrouter": {
+      "excludedSubstrings": [
+        "nano-banana",
+        "imagen",
+        "veo",
+        "lyria",
+        "-tts",
+        "-audio",
+        "-image",
+        "omni"
+      ]
+    }
+  },
+  "systemAi": {
+    "enabled": true,
+    "modelRouteId": "auto",
+    "autoAdaptUi": true,
+    "smartEscalationPrompt": true,
+    "autoRecommendSetup": true,
+    "defaultExperienceMode": "non_coder"
+  },
+  "experienceModes": {
+    "non_coder": {
+      "id": "non_coder",
+      "label": "Non-Coder (Guided Studio)",
+      "shortLabel": "Guided",
+      "badgeText": "Guided Studio",
+      "description": "Clean visual workspace for launching websites, community portals, and business apps with zero engineering jargon.",
+      "defaultComposerMode": "build",
+      "visibleNavIds": ["dashboard", "templates", "connections", "settings"],
+      "showTechnicalMetadata": false,
+      "showCodeTabsInTemplates": false,
+      "heroHeadline": "What would you like to create today?",
+      "heroSubtitle": "Describe your website or app idea in plain English, or pick a ready-made starter below.",
+      "composerPlaceholder": "Describe the website or app you want (e.g., church site with service times and events)...",
+      "templateSectionTitle": "Curated starter designs",
+      "templateSectionSubtitle": "Pick a polished starting point with sample content, then customize it with a prompt."
+    },
+    "coder": {
+      "id": "coder",
+      "label": "Coder (Full Engineering)",
+      "shortLabel": "Engineering",
+      "badgeText": "Engineering Pro",
+      "description": "Full multi-agent software workbench with model catalog selection, squad orchestration, diffs, terminal, and database inspection.",
+      "defaultComposerMode": "build",
+      "visibleNavIds": ["dashboard", "templates", "models", "teams", "connections", "settings"],
+      "showTechnicalMetadata": true,
+      "showCodeTabsInTemplates": true,
+      "heroHeadline": "What are we engineering?",
+      "heroSubtitle": "Dispatch a multi-model team across frontend, backend APIs, databases, and automated tests.",
+      "composerPlaceholder": "Describe the full-stack architecture, endpoints, data model, or attach a mockup...",
+      "templateSectionTitle": "Featured starters",
+      "templateSectionSubtitle": "Runnable full-stack starters with pre-seeded databases, API routes, and test suites."
+    },
+    "adaptive": {
+      "id": "adaptive",
+      "label": "Adaptive (System AI Managed)",
+      "shortLabel": "Adaptive",
+      "badgeText": "Adaptive",
+      "description": "Lets the workspace System AI automatically simplify or unlock advanced engineering tools based on what you build.",
+      "defaultComposerMode": "build",
+      "visibleNavIds": ["dashboard", "templates", "models", "teams", "connections", "settings"],
+      "showTechnicalMetadata": true,
+      "showCodeTabsInTemplates": true,
+      "heroHeadline": "What would you like to build?",
+      "heroSubtitle": "Your workspace adapts automatically between guided creation and full-stack software engineering.",
+      "composerPlaceholder": "Describe your website, tool, or full-stack application...",
+      "templateSectionTitle": "Featured templates",
+      "templateSectionSubtitle": "Start from a clean starter design or launch a full custom build anytime."
+    }
+  },
+  "promptSuggestions": []
+}
+
