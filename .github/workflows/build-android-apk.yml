@@ -40,10 +40,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 22
+      - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '20'
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -52,16 +52,33 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
       - name: Install Bubblewrap CLI
         run: npm install -g @bubblewrap/cli
 
       - name: Configure Bubblewrap JDK and Android SDK paths
         run: |
-          bubblewrap updateConfig \
-            --jdkPath="$JAVA_HOME" \
-            --androidSdkPath="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          node -e '
+            const fs = require("fs");
+            const os = require("os");
+            const path = require("path");
+            const jdkPath = process.env.JAVA_HOME || "";
+            const androidSdkPath = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || "";
+            if (!jdkPath || !fs.existsSync(jdkPath)) {
+              throw new Error(`Invalid JAVA_HOME path: ${jdkPath}`);
+            }
+            if (!androidSdkPath || !fs.existsSync(androidSdkPath)) {
+              throw new Error(`Invalid ANDROID_HOME/ANDROID_SDK_ROOT path: ${androidSdkPath}`);
+            }
+            const dir = path.join(os.homedir(), ".bubblewrap");
+            fs.mkdirSync(dir, { recursive: true });
+            const cfg = path.join(dir, "config.json");
+            fs.writeFileSync(cfg, JSON.stringify({ jdkPath, androidSdkPath }, null, 2));
+            console.log("Wrote", cfg, JSON.stringify({ jdkPath, androidSdkPath }));
+          '
 
       - name: Validate inputs, check public URLs, and generate twa-manifest.json
         env:
