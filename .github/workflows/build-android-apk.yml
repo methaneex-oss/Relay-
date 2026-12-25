@@ -54,24 +54,62 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools'
+          packages: 'platform-tools platforms;android-36 build-tools;36.1.0'
 
       - name: Install Bubblewrap CLI
         run: npm install -g @bubblewrap/cli
 
       - name: Configure Bubblewrap JDK and Android SDK paths
         run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
+            echo "ERROR: ANDROID_HOME / ANDROID_SDK_ROOT is missing or invalid: $SDK_DIR"
+            exit 1
+          fi
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+
+          # Bubblewrap's AndroidSdkTools.validatePath() literally requires <sdkPath>/tools or <sdkPath>/bin.
+          # Modern Android SDKs place sdkmanager under cmdline-tools/<version>/bin/sdkmanager (not always "latest").
+          if [ ! -e "$SDK_DIR/tools/bin/sdkmanager" ] && [ ! -e "$SDK_DIR/bin/sdkmanager" ]; then
+            CMDLINE_DIR=""
+            if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+              CMDLINE_DIR="$SDK_DIR/cmdline-tools/latest"
+            else
+              FOUND_SM="$(find "$SDK_DIR/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+              if [ -n "$FOUND_SM" ]; then
+                CMDLINE_DIR="$(dirname "$(dirname "$FOUND_SM")")"
+              fi
+            fi
+            if [ -n "$CMDLINE_DIR" ]; then
+              ln -sfn "$CMDLINE_DIR" "$SDK_DIR/tools"
+              echo "Linked $SDK_DIR/tools -> $CMDLINE_DIR"
+            fi
+          fi
+
+          # Fail fast with diagnostics if Bubblewrap's exact check would still fail
+          if [ ! -d "$SDK_DIR/tools" ] && [ ! -d "$SDK_DIR/bin" ]; then
+            echo "ERROR: Neither $SDK_DIR/tools nor $SDK_DIR/bin exists. Directory listing:"
+            ls -la "$SDK_DIR"
+            find "$SDK_DIR" -maxdepth 4 -name sdkmanager 2>/dev/null || true
+            exit 1
+          fi
+          ls -la "$SDK_DIR"
           node -e '
             const fs = require("fs");
             const os = require("os");
             const path = require("path");
-            const jdkPath = process.env.JAVA_HOME || "";
-            const androidSdkPath = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || "";
-            if (!jdkPath || !fs.existsSync(jdkPath)) {
-              throw new Error(`Invalid JAVA_HOME path: ${jdkPath}`);
+            const rawJdk = process.env.JAVA_HOME || "";
+            const rawSdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || "";
+            if (!rawJdk || !fs.existsSync(rawJdk)) {
+              throw new Error(`Invalid JAVA_HOME path: ${rawJdk}`);
             }
-            if (!androidSdkPath || !fs.existsSync(androidSdkPath)) {
-              throw new Error(`Invalid ANDROID_HOME/ANDROID_SDK_ROOT path: ${androidSdkPath}`);
+            if (!rawSdk || !fs.existsSync(rawSdk)) {
+              throw new Error(`Invalid ANDROID_HOME/ANDROID_SDK_ROOT path: ${rawSdk}`);
+            }
+            const jdkPath = fs.realpathSync(rawJdk);
+            const androidSdkPath = fs.realpathSync(rawSdk);
+            if (!fs.existsSync(path.join(androidSdkPath, "tools")) && !fs.existsSync(path.join(androidSdkPath, "bin"))) {
+              throw new Error(`Resolved SDK path ${androidSdkPath} is still missing tools/ or bin/ required by Bubblewrap.`);
             }
             const dir = path.join(os.homedir(), ".bubblewrap");
             fs.mkdirSync(dir, { recursive: true });
@@ -79,6 +117,7 @@ jobs:
             fs.writeFileSync(cfg, JSON.stringify({ jdkPath, androidSdkPath }, null, 2));
             console.log("Wrote", cfg, JSON.stringify({ jdkPath, androidSdkPath }));
           '
+          bubblewrap doctor || true
 
       - name: Validate inputs, check public URLs, and generate twa-manifest.json
         env:
@@ -93,14 +132,20 @@ jobs:
           mkdir -p android-twa
           node -e '
             const fs = require("fs");
-            const manifestUrl = String(process.env.MANIFEST_URL || "").trim();
+            const rawManifestUrl = String(process.env.MANIFEST_URL || "").trim();
             const packageId = String(process.env.PACKAGE_ID || "").trim();
             const hexRe = /^#[0-9A-Fa-f]{6}$/;
             const pkgRe = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/;
 
-            if (!manifestUrl.startsWith("https://")) {
+            if (!rawManifestUrl.startsWith("https://")) {
               throw new Error("manifest_url must start with https://");
             }
+            const parsedInput = new URL(rawManifestUrl);
+            if (!parsedInput.pathname || parsedInput.pathname === "/") {
+              parsedInput.pathname = "/manifest.webmanifest";
+              console.log("Normalized bare URL to:", parsedInput.toString());
+            }
+            const manifestUrl = parsedInput.toString();
             const u = new URL(manifestUrl);
             if (!pkgRe.test(packageId)) {
               throw new Error("package_id must be a valid reverse-DNS ID like com.relayforge.app");
@@ -141,17 +186,51 @@ jobs:
               }
             };
 
+            async function fetchWithRetry(target) {
+              let lastErr;
+              for (let attempt = 1; attempt <= 2; attempt++) {
+                try {
+                  const res = await fetch(target, { redirect: "manual" });
+                  if (res.status !== 200) {
+                    throw new Error(`HTTP ${res.status}`);
+                  }
+                  return res;
+                } catch (err) {
+                  lastErr = err;
+                  if (attempt === 1) {
+                    console.warn(`Retrying ${target} after ${err.message}...`);
+                    await new Promise((r) => setTimeout(r, 1500));
+                  }
+                }
+              }
+              throw new Error(
+                `Public HTTPS fetch failed for ${target} (${lastErr.message}). Publish the app publicly first — auth-gated preview URLs cannot be fetched by Bubblewrap.`
+              );
+            }
+
             (async () => {
-              for (const target of [manifestUrl, iconUrl, maskableIconUrl]) {
-                const res = await fetch(target, { redirect: "manual" });
-                if (res.status !== 200) {
-                  throw new Error(
-                    `Public HTTPS fetch failed for ${target} (HTTP ${res.status}). Publish the app publicly first — auth-gated preview URLs cannot be fetched by Bubblewrap.`
-                  );
+              const manifestRes = await fetchWithRetry(manifestUrl);
+              const manifestText = await manifestRes.text();
+              let manifestJson;
+              try {
+                manifestJson = JSON.parse(manifestText);
+              } catch {
+                throw new Error(
+                  `Expected JSON from ${manifestUrl} but received: ${manifestText.slice(0, 80).replace(/\s+/g, " ")}`
+                );
+              }
+              if (!manifestJson || !manifestJson.name || !Array.isArray(manifestJson.icons) || manifestJson.icons.length === 0) {
+                throw new Error(`Manifest at ${manifestUrl} is missing required name or icons fields.`);
+              }
+              for (const target of [iconUrl, maskableIconUrl]) {
+                const res = await fetchWithRetry(target);
+                const ctype = (res.headers.get("content-type") || "").toLowerCase();
+                if (!ctype.startsWith("image/")) {
+                  throw new Error(`Expected an image from ${target} but got content-type: ${ctype || "unknown"}`);
                 }
               }
               fs.writeFileSync("android-twa/twa-manifest.json", JSON.stringify(config, null, 2));
-              console.log("Generated android-twa/twa-manifest.json for", u.host);
+              console.log("Generated android-twa/twa-manifest.json for", u.host, "->", manifestUrl);
             })().catch((err) => {
               console.error(err.message);
               process.exit(1);

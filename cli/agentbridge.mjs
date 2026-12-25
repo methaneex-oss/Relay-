@@ -14,6 +14,22 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 
+import {
+  HYBRID_REPO_TOOL_DEFINITIONS,
+  LOCAL_REPO_TOOL_DEFINITIONS,
+  buildRepoMemoryArgs,
+  detectLocalAgents,
+  executeLocalRepoTool,
+  formatMcpText,
+  getLocalRepoStatus,
+  isHybridRepoToolName,
+  isLocalRepoToolName,
+  listLocalRepoTree,
+  negotiateProtocolVersion,
+  readLocalRepoFile,
+  searchLocalRepo,
+} from './localRepoTools.mjs';
+
 const MODELS_DIR = path.join(os.homedir(), '.agentbridge', 'models');
 const ALL_ADAPTERS = ['claude_code', 'openai_codex', 'gemini_cli', 'llama_cpp', 'ollama'];
 
@@ -23,9 +39,17 @@ function readConfig(args) {
     if (idx >= 0 && idx + 1 < args.length) return args[idx + 1];
     return undefined;
   };
-  const baseUrl = String(getFlag('--url') || process.env.AGENTBRIDGE_URL || '').trim().replace(/\/+$/, '');
-  const token = String(getFlag('--token') || process.env.AGENTBRIDGE_TOKEN || '').trim();
-  const workspaceId = String(getFlag('--workspace') || process.env.AGENTBRIDGE_WORKSPACE || '').trim();
+  const baseUrl = String(
+    getFlag('--url') || process.env.RELAYFORGE_URL || process.env.AGENTBRIDGE_URL || ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const token = String(
+    getFlag('--token') || process.env.RELAYFORGE_TOKEN || process.env.AGENTBRIDGE_TOKEN || ''
+  ).trim();
+  const workspaceId = String(
+    getFlag('--workspace') || process.env.RELAYFORGE_WORKSPACE || process.env.AGENTBRIDGE_WORKSPACE || ''
+  ).trim();
   return { baseUrl, token, workspaceId };
 }
 
@@ -69,19 +93,27 @@ Commands:
   mcp info                           Show MCP endpoint discovery metadata
   mcp tools                          List authorized MCP tools
   mcp call <toolName> [jsonArgs]     Invoke an MCP tool directly
-  mcp-stdio                          Run newline-delimited JSON-RPC 2.0 MCP stdio bridge
+  mcp-stdio [--cwd <dir>]            Run stdio MCP server (local current-repo tools work offline + remote /api/mcp when configured)
+  repo status [--cwd <dir>]          Inspect caller's current repository (git, stack, scripts)
+  repo tree [--subdir D] [--cwd D]   List files inside caller's current repository
+  repo read <path> [--cwd <dir>]     Read a UTF-8 file inside caller's current repository (blocks secrets)
+  repo search <query> [--cwd <dir>]  Literal text search inside caller's current repository
+  repo agents                        Detect installed local coding agent CLIs & model servers
+  setup [--url <https://host>]       Print Claude Code, Codex CLI, and Antigravity install configs for current repo
 
 Global flags (override env vars):
-  --url <https://host>               Overrides AGENTBRIDGE_URL
-  --token <rly_...>                  Overrides AGENTBRIDGE_TOKEN
-  --workspace <workspaceId>          Overrides AGENTBRIDGE_WORKSPACE
+  --url <https://host>               Overrides RELAYFORGE_URL / AGENTBRIDGE_URL
+  --token <rly_...>                  Overrides RELAYFORGE_TOKEN / AGENTBRIDGE_TOKEN
+  --workspace <workspaceId>          Overrides RELAYFORGE_WORKSPACE / AGENTBRIDGE_WORKSPACE
   --json                             Output raw JSON (default for structured output)
 
 Examples:
-  AGENTBRIDGE_URL="http://localhost:3000" AGENTBRIDGE_TOKEN="rly_..." node cli/agentbridge.mjs bridge --worktree
+  node cli/agentbridge.mjs repo status
+  node cli/agentbridge.mjs mcp-stdio
+  node cli/agentbridge.mjs setup --url "https://your-relayforge-host"
+  RELAYFORGE_URL="http://localhost:3000" RELAYFORGE_TOKEN="rly_..." node cli/agentbridge.mjs bridge --worktree
   node cli/agentbridge.mjs llama --repo "Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF" --file "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"
   node cli/agentbridge.mjs llama-list
-  AGENTBRIDGE_URL="http://localhost:3000" AGENTBRIDGE_TOKEN="rly_..." node cli/agentbridge.mjs mcp-stdio
 `);
 }
 
@@ -172,8 +204,62 @@ function stripGlobalFlags(args) {
   return out;
 }
 
-async function runStdioBridge(cfg) {
-  requireConfig(cfg);
+function hasRemoteConfig(cfg) {
+  return Boolean(cfg.baseUrl && cfg.token);
+}
+
+function writeJsonRpc(obj) {
+  process.stdout.write(`${JSON.stringify(obj)}\n`);
+}
+
+function buildSetupGuide(cfg, args) {
+  const cliPath = path.resolve(process.argv[1] || 'cli/agentbridge.mjs');
+  const urlPlaceholder = cfg.baseUrl || 'https://<your-relayforge-host>';
+  const lines = [
+    '# RelayForge setup for the current repository',
+    '',
+    '## 1. Install skill globally (Codex, Antigravity, Claude Code)',
+    `SKILL_SRC="${path.resolve(path.dirname(cliPath), '..', '.agents', 'skills', 'relayforge')}"`,
+    'mkdir -p ~/.agents/skills ~/.claude/skills',
+    'cp -r "$SKILL_SRC" ~/.agents/skills/relayforge',
+    'cp -r "$SKILL_SRC" ~/.claude/skills/relayforge',
+    '',
+    '## 2. Claude Code (run inside your target repo)',
+    `claude mcp add relayforge -- node "${cliPath}" mcp-stdio`,
+    `# Or with RelayForge workspace sync:`,
+    `claude mcp add relayforge -e RELAYFORGE_URL="${urlPlaceholder}" -e RELAYFORGE_TOKEN="rly_YOUR_KEY" -- node "${cliPath}" mcp-stdio`,
+    '',
+    '## 3. OpenAI Codex CLI (run inside your target repo)',
+    `codex mcp add relayforge --env RELAYFORGE_URL="${urlPlaceholder}" --env RELAYFORGE_TOKEN="rly_YOUR_KEY" -- node "${cliPath}" mcp-stdio`,
+    '',
+    '## 4. Google Antigravity',
+    `agy mcp add relayforge "node ${cliPath} mcp-stdio"`,
+    '',
+    '## Local .mcp.json snippet (target repo root, keep real tokens in env)',
+    JSON.stringify(
+      {
+        mcpServers: {
+          relayforge: {
+            command: 'node',
+            args: [cliPath, 'mcp-stdio'],
+            env: {
+              RELAYFORGE_URL: '${RELAYFORGE_URL}',
+              RELAYFORGE_TOKEN: '${RELAYFORGE_TOKEN}',
+            },
+          },
+        },
+      },
+      null,
+      2
+    ),
+  ];
+  void args;
+  return lines.join('\n');
+}
+
+async function runStdioBridge(cfg, repoRoot = process.cwd()) {
+  const remoteEnabled = hasRemoteConfig(cfg);
+  const resolvedRoot = path.resolve(repoRoot || process.cwd());
   const rl = readline.createInterface({
     input: process.stdin,
     crlfDelay: Infinity,
@@ -188,26 +274,158 @@ async function runStdioBridge(cfg) {
     try {
       msg = JSON.parse(trimmed);
     } catch {
-      process.stdout.write(
-        `${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: invalid JSON.' } })}\n`
-      );
+      writeJsonRpc({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: invalid JSON.' } });
+      continue;
+    }
+
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
+      const errId = msg && typeof msg === 'object' && 'id' in msg ? msg.id : null;
+      writeJsonRpc({ jsonrpc: '2.0', id: errId, error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request.' } });
+      continue;
+    }
+
+    const isNotification = !Object.prototype.hasOwnProperty.call(msg, 'id');
+    const reqId = isNotification ? undefined : msg.id;
+    const params = msg.params && typeof msg.params === 'object' && !Array.isArray(msg.params) ? msg.params : {};
+
+    if (isNotification) {
+      if (remoteEnabled) {
+        callMcpEndpoint(cfg, msg).catch(() => null);
+      }
       continue;
     }
 
     try {
+      if (msg.method === 'initialize') {
+        const protocolVersion = negotiateProtocolVersion(params.protocolVersion);
+        writeJsonRpc({
+          jsonrpc: '2.0',
+          id: reqId,
+          result: {
+            protocolVersion,
+            capabilities: {
+              tools: { listChanged: false },
+              ...(remoteEnabled ? { resources: { subscribe: false, listChanged: false } } : {}),
+            },
+            serverInfo: { name: 'RelayForge', version: '1.0.0' },
+            instructions: remoteEnabled
+              ? 'Local relayforge_repo_* tools inspect the caller current repository. Remote tools connect to the configured RelayForge workspace.'
+              : 'Running in offline current-repo mode. Set RELAYFORGE_URL and RELAYFORGE_TOKEN to also unlock hosted RelayForge workspace and memory tools.',
+          },
+        });
+        continue;
+      }
+
+      if (msg.method === 'ping') {
+        writeJsonRpc({ jsonrpc: '2.0', id: reqId, result: {} });
+        continue;
+      }
+
+      if (msg.method === 'tools/list') {
+        let remoteTools = [];
+        if (remoteEnabled) {
+          try {
+            const { body } = await callMcpEndpoint(cfg, msg);
+            if (Array.isArray(body?.result?.tools)) {
+              remoteTools = body.result.tools;
+            }
+          } catch (err) {
+            process.stderr.write(
+              `[relayforge] Remote MCP tools unavailable, serving local current-repo tools only: ${
+                err instanceof Error ? err.message : String(err)
+              }\n`
+            );
+          }
+        }
+        const merged = [
+          ...LOCAL_REPO_TOOL_DEFINITIONS,
+          ...(remoteEnabled ? HYBRID_REPO_TOOL_DEFINITIONS : []),
+          ...remoteTools,
+        ];
+        writeJsonRpc({ jsonrpc: '2.0', id: reqId, result: { tools: merged } });
+        continue;
+      }
+
+      if (msg.method === 'tools/call') {
+        const toolName = String(params.name || '').trim();
+        const toolArgs =
+          params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
+            ? params.arguments
+            : {};
+
+        if (isLocalRepoToolName(toolName)) {
+          const result = executeLocalRepoTool(resolvedRoot, toolName, toolArgs);
+          writeJsonRpc({ jsonrpc: '2.0', id: reqId, result });
+          continue;
+        }
+
+        if (isHybridRepoToolName(toolName)) {
+          if (!remoteEnabled) {
+            writeJsonRpc({
+              jsonrpc: '2.0',
+              id: reqId,
+              result: formatMcpText('RELAYFORGE_URL and RELAYFORGE_TOKEN must be set to use relayforge_save_repo_note.', true),
+            });
+            continue;
+          }
+          if (toolName === 'relayforge_save_repo_note') {
+            const built = buildRepoMemoryArgs(resolvedRoot, toolArgs);
+            if (!built.ok) {
+              writeJsonRpc({ jsonrpc: '2.0', id: reqId, result: formatMcpText(built.error, true) });
+              continue;
+            }
+            const { body } = await callMcpEndpoint(cfg, {
+              jsonrpc: '2.0',
+              id: reqId,
+              method: 'tools/call',
+              params: { name: 'write_memory', arguments: built.writeMemoryArgs },
+            });
+            writeJsonRpc(body);
+            continue;
+          }
+        }
+
+        if (!remoteEnabled) {
+          writeJsonRpc({
+            jsonrpc: '2.0',
+            id: reqId,
+            error: {
+              code: -32601,
+              message: `Tool "${toolName}" requires RELAYFORGE_URL and RELAYFORGE_TOKEN (or is unknown).`,
+            },
+          });
+          continue;
+        }
+
+        const { status, body } = await callMcpEndpoint(cfg, msg);
+        if (status !== 202 && body !== null && body !== undefined) {
+          writeJsonRpc(body);
+        }
+        continue;
+      }
+
+      if (!remoteEnabled) {
+        writeJsonRpc({
+          jsonrpc: '2.0',
+          id: reqId,
+          error: {
+            code: -32601,
+            message: `Method "${msg.method}" is not available offline. Set RELAYFORGE_URL and RELAYFORGE_TOKEN.`,
+          },
+        });
+        continue;
+      }
+
       const { status, body } = await callMcpEndpoint(cfg, msg);
       if (status !== 202 && body !== null && body !== undefined) {
-        process.stdout.write(`${JSON.stringify(body)}\n`);
+        writeJsonRpc(body);
       }
     } catch (err) {
-      const errId = msg && typeof msg === 'object' && 'id' in msg ? msg.id : null;
-      process.stdout.write(
-        `${JSON.stringify({
-          jsonrpc: '2.0',
-          id: errId,
-          error: { code: -32603, message: err instanceof Error ? err.message : 'Upstream MCP request failed.' },
-        })}\n`
-      );
+      writeJsonRpc({
+        jsonrpc: '2.0',
+        id: reqId,
+        error: { code: -32603, message: err instanceof Error ? err.message : 'MCP execution failed.' },
+      });
     }
   }
 }
@@ -969,8 +1187,50 @@ async function main() {
     return;
   }
 
+  if (cmd === 'setup') {
+    process.stdout.write(`${buildSetupGuide(cfg, args)}\n`);
+    return;
+  }
+
+  if (cmd === 'repo') {
+    const repoRoot = path.resolve(getFlagValue(args, '--cwd') || process.cwd());
+    if (sub === 'status') {
+      process.stdout.write(`${JSON.stringify(getLocalRepoStatus(repoRoot), null, 2)}\n`);
+      return;
+    }
+    if (sub === 'tree') {
+      const subdir = getFlagValue(args, '--subdir');
+      const maxDepth = getFlagValue(args, '--max-depth');
+      const maxEntries = getFlagValue(args, '--max-entries');
+      const res = listLocalRepoTree(repoRoot, { subdir, maxDepth, maxEntries });
+      if (!res.ok) throw new Error(res.error);
+      process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+      return;
+    }
+    if (sub === 'read' && args[2]) {
+      const res = readLocalRepoFile(repoRoot, { filePath: args[2] });
+      if (!res.ok) throw new Error(res.error);
+      process.stdout.write(`${res.content}`);
+      if (!res.content.endsWith('\n')) process.stdout.write('\n');
+      return;
+    }
+    if (sub === 'search' && args[2]) {
+      const subdir = getFlagValue(args, '--subdir');
+      const res = searchLocalRepo(repoRoot, { query: args[2], subdir });
+      if (!res.ok) throw new Error(res.error);
+      process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+      return;
+    }
+    if (sub === 'agents') {
+      process.stdout.write(`${JSON.stringify(detectLocalAgents(), null, 2)}\n`);
+      return;
+    }
+    throw new Error('Usage: repo <status|tree|read|search|agents> [--cwd <dir>]');
+  }
+
   if (cmd === 'mcp-stdio') {
-    await runStdioBridge(cfg);
+    const repoRoot = path.resolve(getFlagValue(args, '--cwd') || process.cwd());
+    await runStdioBridge(cfg, repoRoot);
     return;
   }
 

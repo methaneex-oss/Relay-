@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "bin": {
-    "agentbridge": "./cli/agentbridge.mjs"
+    "agentbridge": "./cli/agentbridge.mjs",
+    "relayforge": "./cli/agentbridge.mjs"
   },
   "scripts": {
     "dev": "tsx server.ts",
