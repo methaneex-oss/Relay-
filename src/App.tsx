@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   LayoutGrid,
@@ -14,13 +14,11 @@ import {
   Sun,
   Moon,
   Plus,
-  Layers,
   MessageSquarePlus,
   MessageSquare,
   FolderKanban,
   FolderGit2,
   HardDrive,
-  TerminalSquare,
   Trash2,
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
@@ -40,19 +38,54 @@ import type {
 import { resolveEffectiveExperienceMode, resolveVisibleNavIds } from './core/experience';
 import type { AuthUser } from './components/AuthScreen';
 import { LandingHero } from './components/LandingHero';
-import { ConnectionScreen, type SavedConnection } from './components/ConnectionScreen';
-import { ModelCatalogScreen, type CatalogModelWithRec } from './components/ModelCatalogScreen';
-import { TeamEditorScreen, type SavedTeam } from './components/TeamEditorScreen';
-import { DashboardScreen, type ProjectSummary, type WorkspaceChatSummary } from './components/DashboardScreen';
-import { TemplatesScreen } from './components/TemplatesScreen';
-import { ProjectSetupModal } from './components/ProjectSetupModal';
-import { ProjectWorkbench } from './components/ProjectWorkbench';
-import { SettingsScreen } from './components/SettingsScreen';
-import { AgentCanvasScreen } from './components/AgentCanvasScreen';
-import { LocalModelsScreen } from './components/LocalModelsScreen';
-import { TerminalPanel } from './components/TerminalPanel';
+import type { SavedConnection } from './components/ConnectionScreen';
+import type { CatalogModelWithRec } from './components/ModelCatalogScreen';
+import type { SavedTeam } from './components/TeamEditorScreen';
+import type { ProjectSummary, WorkspaceChatSummary } from './components/DashboardScreen';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+
+const ConnectionScreen = lazy(() =>
+  import('./components/ConnectionScreen').then((m) => ({ default: m.ConnectionScreen }))
+);
+const ModelCatalogScreen = lazy(() =>
+  import('./components/ModelCatalogScreen').then((m) => ({ default: m.ModelCatalogScreen }))
+);
+const TeamEditorScreen = lazy(() =>
+  import('./components/TeamEditorScreen').then((m) => ({ default: m.TeamEditorScreen }))
+);
+const DashboardScreen = lazy(() =>
+  import('./components/DashboardScreen').then((m) => ({ default: m.DashboardScreen }))
+);
+const TemplatesScreen = lazy(() =>
+  import('./components/TemplatesScreen').then((m) => ({ default: m.TemplatesScreen }))
+);
+const ProjectSetupModal = lazy(() =>
+  import('./components/ProjectSetupModal').then((m) => ({ default: m.ProjectSetupModal }))
+);
+const ProjectWorkbench = lazy(() =>
+  import('./components/ProjectWorkbench').then((m) => ({ default: m.ProjectWorkbench }))
+);
+const SettingsScreen = lazy(() =>
+  import('./components/SettingsScreen').then((m) => ({ default: m.SettingsScreen }))
+);
+const AgentCanvasScreen = lazy(() =>
+  import('./components/AgentCanvasScreen').then((m) => ({ default: m.AgentCanvasScreen }))
+);
+const LocalModelsScreen = lazy(() =>
+  import('./components/LocalModelsScreen').then((m) => ({ default: m.LocalModelsScreen }))
+);
+const TerminalPanel = lazy(() =>
+  import('./components/TerminalPanel').then((m) => ({ default: m.TerminalPanel }))
+);
+
+function ScreenLoadingFallback() {
+  return (
+    <div className="min-h-[240px] flex items-center justify-center p-8 text-sm text-zinc-500">
+      Loading...
+    </div>
+  );
+}
 
 type RouteView =
   | 'dashboard'
@@ -511,7 +544,9 @@ export default function App() {
             </div>
           </header>
           <main className="flex-1 min-h-0">
-            <TerminalPanel sandboxId={null} defaultMode="offline" />
+            <Suspense fallback={<ScreenLoadingFallback />}>
+              <TerminalPanel sandboxId={null} defaultMode="offline" />
+            </Suspense>
           </main>
           <OfflineIndicator />
         </div>
@@ -519,8 +554,8 @@ export default function App() {
     }
     if (view === 'local_models') {
       return (
-        <div className="min-h-screen bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col">
-          <header className="h-12 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0B0D10] text-[#0D0F12] dark:text-slate-100 flex flex-col">
+          <header className="h-12 border-b border-zinc-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0">
             <span className="text-sm font-semibold truncate whitespace-nowrap">
               <span className="hidden sm:inline">{branding.appName} · </span>Offline Local AI
             </span>
@@ -528,62 +563,45 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => navigate('terminal')}
-                className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:underline whitespace-nowrap shrink-0"
+                className="text-xs font-medium text-zinc-600 dark:text-slate-300 hover:underline whitespace-nowrap shrink-0"
               >
                 Terminal
               </button>
               <button
                 type="button"
                 onClick={() => navigate('dashboard')}
-                className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap shrink-0"
+                className="text-xs font-medium text-[#0D0F12] dark:text-slate-100 hover:underline whitespace-nowrap shrink-0"
               >
-                Sign In
+                Sign in
               </button>
             </div>
           </header>
           <main className="flex-1 overflow-y-auto">
-            <LocalModelsScreen />
+            <Suspense fallback={<ScreenLoadingFallback />}>
+              <LocalModelsScreen />
+            </Suspense>
           </main>
           <OfflineIndicator />
         </div>
       );
     }
     return (
-      <div className="relative">
-        <LandingHero
-          hasUsers={hasUsers}
-          inviteRequired={inviteRequired}
-          emailConfigured={emailConfigured}
-          authProviders={authProviders}
-          oauthCallbacks={oauthCallbacks}
-          experienceModes={experienceModes}
-          defaultExperienceMode={defaultExperienceMode}
-          appName={branding.appName}
-          shortName={branding.shortName}
-          tagline={branding.tagline}
-          draftPrompt={draftPrompt}
-          onChangeDraftPrompt={setDraftPrompt}
-          onAuthenticated={handleAuthenticated}
-        />
-        <div className="px-4 pt-2 pb-6 flex flex-wrap items-center justify-center gap-2 sm:p-0 sm:fixed sm:bottom-4 sm:right-4 sm:z-40">
-          <button
-            type="button"
-            onClick={() => navigate('terminal')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900/90 dark:bg-slate-800/95 text-white text-xs font-medium border border-slate-700 shadow-lg hover:bg-slate-800"
-          >
-            <TerminalSquare className="w-3.5 h-3.5" aria-hidden="true" />
-            Terminal (Offline)
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('local_models')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900/90 dark:bg-slate-800/95 text-white text-xs font-medium border border-slate-700 shadow-lg hover:bg-slate-800"
-          >
-            <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
-            Local AI (Offline)
-          </button>
-        </div>
-      </div>
+      <LandingHero
+        hasUsers={hasUsers}
+        inviteRequired={inviteRequired}
+        emailConfigured={emailConfigured}
+        authProviders={authProviders}
+        oauthCallbacks={oauthCallbacks}
+        experienceModes={experienceModes}
+        defaultExperienceMode={defaultExperienceMode}
+        appName={branding.appName}
+        shortName={branding.shortName}
+        tagline={branding.tagline}
+        draftPrompt={draftPrompt}
+        onChangeDraftPrompt={setDraftPrompt}
+        onOpenOfflineTool={(tool) => navigate(tool)}
+        onAuthenticated={handleAuthenticated}
+      />
     );
   }
 
@@ -946,6 +964,7 @@ export default function App() {
 
         {/* View Router Content Area */}
         <main className="flex-1 min-w-0 overflow-y-auto bg-slate-50 dark:bg-[#0B1120]">
+          <Suspense fallback={<ScreenLoadingFallback />}>
           {view === 'dashboard' && (
             <DashboardScreen
               projects={projects}
@@ -1095,20 +1114,23 @@ export default function App() {
               onConfigSaved={refreshAuthAndConfig}
             />
           )}
+          </Suspense>
         </main>
       </div>
 
       {/* New Project Setup Modal */}
       {showCreateProject && (
-        <ProjectSetupModal
-          runtimeProfiles={runtimeProfiles}
-          onClose={() => setShowCreateProject(false)}
-          onCreated={(newPid) => {
-            setShowCreateProject(false);
-            setDraftPrompt('');
-            void refreshProjects().then(() => navigate('project', newPid));
-          }}
-        />
+        <Suspense fallback={null}>
+          <ProjectSetupModal
+            runtimeProfiles={runtimeProfiles}
+            onClose={() => setShowCreateProject(false)}
+            onCreated={(newPid) => {
+              setShowCreateProject(false);
+              setDraftPrompt('');
+              void refreshProjects().then(() => navigate('project', newPid));
+            }}
+          />
+        </Suspense>
       )}
       <OfflineIndicator />
     </div>

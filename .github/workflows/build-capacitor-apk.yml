@@ -1,0 +1,111 @@
+name: Build Standalone Android APK (Capacitor)
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: 'Live HTTPS app URL to load inside the standalone WebView (leave blank to bundle static dist/ only)'
+        required: false
+        default: 'https://relayforge.ai.studio'
+        type: string
+      app_id:
+        description: 'Reverse-DNS Android application ID'
+        required: true
+        default: 'com.relayforge.app'
+        type: string
+      app_name:
+        description: 'Android launcher app name'
+        required: true
+        default: 'RelayForge'
+        type: string
+
+jobs:
+  build-capacitor-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK (API 36)
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.1.0'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Validate server URL and build web bundle
+        env:
+          CAPACITOR_SERVER_URL: ${{ inputs.server_url }}
+        run: |
+          if [ -n "$CAPACITOR_SERVER_URL" ]; then
+            node -e '
+              const raw = String(process.env.CAPACITOR_SERVER_URL || "").trim();
+              if (!raw.startsWith("https://")) {
+                throw new Error("server_url must start with https://");
+              }
+              new URL(raw);
+              (async () => {
+                const res = await fetch(raw, { redirect: "follow" });
+                if (res.status < 200 || res.status >= 400) {
+                  throw new Error(`server_url returned HTTP ${res.status}`);
+                }
+                console.log("Verified reachable server_url:", raw, "HTTP", res.status);
+              })().catch((e) => { console.error(e.message); process.exit(1); });
+            '
+          fi
+          npm run build
+
+      - name: Generate and sync Capacitor Android project
+        env:
+          CAPACITOR_SERVER_URL: ${{ inputs.server_url }}
+          CAPACITOR_APP_ID: ${{ inputs.app_id }}
+          CAPACITOR_APP_NAME: ${{ inputs.app_name }}
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+          ls -la android/app/src/main/assets/capacitor.config.json
+          cat android/app/src/main/assets/capacitor.config.json
+
+      - name: Build standalone Android APK (Debug & optional signed Release)
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > app/release.keystore
+            ./gradlew assembleRelease --no-daemon \
+              -Pandroid.injected.signing.store.file="$PWD/app/release.keystore" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          else
+            echo "::notice::No keystore secrets set — uploaded installable app-debug.apk (no Chrome/Brave dependency)."
+          fi
+
+      - name: Upload standalone APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: relayforge-capacitor-apk
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/apk/release/*.apk

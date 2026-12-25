@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import compression from 'compression';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import JSZip from 'jszip';
 import { createServer as createViteServer } from 'vite';
@@ -600,6 +601,18 @@ async function bootstrapServer() {
 
   const app = express();
   app.set('trust proxy', true);
+  app.use(
+    compression({
+      threshold: 1024,
+      filter(req, res) {
+        if (req.headers['x-no-compression']) return false;
+        if (req.path.endsWith('/stream') || String(req.headers.accept || '').includes('text/event-stream')) {
+          return false;
+        }
+        return compression.filter(req, res);
+      },
+    })
+  );
 
   // Android Trusted Web Activity (TWA) Digital Asset Links endpoint (env-configured, zero hardcoded package/fingerprints)
   app.get('/.well-known/assetlinks.json', (_req, res) => {

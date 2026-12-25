@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowRight, Check, Eye, FolderCheck, Layers3, Users } from 'lucide-react';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { HERO_PROMPT_STARTERS, type PublicScreen } from '../../core/publicSite';
 
 interface OverviewScreenProps {
@@ -8,9 +8,29 @@ interface OverviewScreenProps {
   onChangeDraftPrompt: (val: string) => void;
   onSubmitPrompt: (prompt: string) => void;
   onNavigateScreen: (screen: PublicScreen, authMode?: 'login' | 'register') => void;
+  onOpenOfflineTool?: (tool: 'terminal' | 'local_models') => void;
 }
 
-type ShowcaseView = 'preview' | 'team' | 'revisions';
+type WorkbenchTab = 'diff' | 'routing' | 'revisions';
+
+const DIFF_ROWS = [
+  { file: 'src/api/orders.ts', summary: 'Create order & webhook verification', added: '+42', removed: '-8' },
+  { file: 'src/pages/Portal.tsx', summary: 'Responsive member billing overview', added: '+86', removed: '-12' },
+  { file: 'db/migrations/001.sql', summary: 'Workspace accounts & invoices tables', added: '+29', removed: '-0' },
+  { file: 'src/api/orders.test.ts', summary: 'Auth boundary & payload validation', added: '+51', removed: '-0' },
+];
+
+const ROUTING_ROWS = [
+  { role: 'Architect', scope: 'Schema, routes & security boundaries', mode: 'Reasoning model' },
+  { role: 'Builder', scope: 'UI views, forms & API handlers', mode: 'Fast coding model' },
+  { role: 'Reviewer', scope: 'Diff audit, tests & viewport check', mode: 'Cross-model review' },
+];
+
+const REVISION_ROWS = [
+  { rev: 'rev-04', label: 'Billing workflow & mobile layout', age: 'Current', state: 'Verified' },
+  { rev: 'rev-03', label: 'Navigation shell & API routes', age: '18m ago', state: 'Restore' },
+  { rev: 'rev-02', label: 'Initial project schema & auth', age: '42m ago', state: 'Restore' },
+];
 
 export function OverviewScreen({
   tagline,
@@ -18,8 +38,9 @@ export function OverviewScreen({
   onChangeDraftPrompt,
   onSubmitPrompt,
   onNavigateScreen,
+  onOpenOfflineTool,
 }: OverviewScreenProps) {
-  const [showcase, setShowcase] = useState<ShowcaseView>('preview');
+  const [tab, setTab] = useState<WorkbenchTab>('diff');
 
   function handleFormSubmit(e: FormEvent) {
     e.preventDefault();
@@ -27,282 +48,181 @@ export function OverviewScreen({
   }
 
   return (
-    <div className="space-y-20 sm:space-y-28 pb-20">
-      {/* Hero Section */}
-      <section className="pt-10 sm:pt-16 lg:pt-20 px-4 sm:px-8 max-w-5xl mx-auto">
-        <div className="max-w-3xl mx-auto text-center space-y-5">
-          <p className="text-xs sm:text-sm font-medium text-slate-600 tracking-normal">
-            Multi-model software engineering workspace
-          </p>
+    <div className="pb-16">
+      {/* Asymmetric Split Hero — no centered prompt-box cliché */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-8 pt-10 sm:pt-14 lg:pt-16 pb-14 lg:pb-20">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+          {/* Left column: Clear editorial thesis + unboxed hairline composer */}
+          <div className="lg:col-span-6 space-y-7">
+            <div className="space-y-4">
+              <p className="text-xs font-medium text-zinc-500">
+                Engineering workspace · Online &amp; offline
+              </p>
 
-          <h1 className="text-3xl sm:text-5xl lg:text-[3.25rem] font-semibold tracking-tight text-slate-900 leading-[1.08] text-balance">
-            Software built from intent, verified before you ship.
-          </h1>
+              <h1 className="text-[2.25rem] sm:text-[3rem] lg:text-[3.35rem] font-semibold tracking-[-0.035em] text-[#0D0F12] leading-[1.06] text-balance">
+                Build real software with any model, verify every change.
+              </h1>
 
-          <p className="text-base sm:text-lg text-slate-600 max-w-2xl mx-auto leading-relaxed text-balance">
-            {tagline}
-          </p>
-        </div>
+              <p className="text-[15px] sm:text-base text-zinc-600 leading-relaxed max-w-xl">
+                {tagline}. Plan architecture, run isolated builds, inspect file diffs, and ship from one workspace without vendor lock-in.
+              </p>
+            </div>
 
-        {/* Interactive Brief Composer Hook */}
-        <form
-          onSubmit={handleFormSubmit}
-          className="mt-8 sm:mt-10 max-w-3xl mx-auto bg-white border border-slate-200 rounded-2xl shadow-sm p-3 sm:p-4 space-y-3"
-        >
-          <label htmlFor="hero-project-brief" className="sr-only">
-            Describe what you want to build
-          </label>
-          <textarea
-            id="hero-project-brief"
-            rows={3}
-            value={draftPrompt}
-            onChange={(e) => onChangeDraftPrompt(e.target.value)}
-            placeholder="Describe the web application, internal tool, or customer portal you want to build..."
-            className="w-full resize-none bg-transparent px-2 py-1.5 text-sm sm:text-base text-slate-900 placeholder:text-slate-400 focus:outline-none"
-          />
-
-          <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-slate-500 mr-1">Examples:</span>
-              {HERO_PROMPT_STARTERS.map((starter) => (
+            <form onSubmit={handleFormSubmit} className="border-t border-b border-zinc-300 bg-white">
+              <label htmlFor="hero-project-brief" className="sr-only">
+                Describe what you want to build
+              </label>
+              <textarea
+                id="hero-project-brief"
+                rows={3}
+                value={draftPrompt}
+                onChange={(e) => onChangeDraftPrompt(e.target.value)}
+                placeholder="Describe an application, internal tool, or API you want to build..."
+                className="w-full resize-none bg-transparent px-4 pt-4 pb-2 text-sm text-[#0D0F12] placeholder:text-zinc-400 focus:outline-none"
+              />
+              <div className="px-4 py-3 border-t border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-500">
+                  {HERO_PROMPT_STARTERS.map((starter, idx) => (
+                    <span key={starter.id} className="inline-flex items-center gap-2.5">
+                      {idx > 0 && <span aria-hidden="true" className="text-zinc-300">·</span>}
+                      <button
+                        type="button"
+                        onClick={() => onChangeDraftPrompt(starter.prompt)}
+                        className="hover:text-[#0D0F12] underline decoration-zinc-300 hover:decoration-[#0D0F12] underline-offset-4 transition-colors whitespace-nowrap"
+                      >
+                        {starter.label}
+                      </button>
+                    </span>
+                  ))}
+                </div>
                 <button
-                  key={starter.id}
-                  type="button"
-                  onClick={() => onChangeDraftPrompt(starter.prompt)}
-                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  type="submit"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#0D0F12] hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0 min-h-[38px]"
                 >
-                  {starter.label}
+                  <span>Start building</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
-              ))}
-            </div>
+              </div>
+            </form>
 
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-xs rounded-lg transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
-            >
-              <span>Start building</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
-        </form>
-
-        <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-y-2 sm:gap-x-5 text-xs sm:text-sm text-slate-600">
-          <button
-            type="button"
-            onClick={() => onNavigateScreen('platform')}
-            className="font-medium text-slate-900 hover:underline underline-offset-4 whitespace-nowrap"
-          >
-            Explore how the platform works
-          </button>
-          <span aria-hidden="true" className="hidden sm:inline text-slate-300">·</span>
-          <button
-            type="button"
-            onClick={() => onNavigateScreen('auth', 'login')}
-            className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap"
-          >
-            Sign in to existing workspace
-          </button>
-        </div>
-      </section>
-
-      {/* Interactive Product Screen Showcase (Visual UI — Zero Raw Code) */}
-      <section className="px-4 sm:px-8 max-w-6xl mx-auto">
-        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-          <div className="px-4 sm:px-6 py-3.5 bg-slate-100 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
-              <Layers3 className="w-4 h-4 text-slate-900" aria-hidden="true" />
-              <span>Workspace Preview</span>
-            </div>
-
-            <div className="flex items-center gap-1 p-1 bg-slate-200 rounded-lg self-start sm:self-auto max-w-full overflow-x-auto no-scrollbar" role="tablist" aria-label="Workspace preview modes">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-zinc-600">
               <button
                 type="button"
-                role="tab"
-                aria-selected={showcase === 'preview'}
-                onClick={() => setShowcase('preview')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  showcase === 'preview' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={() => onNavigateScreen('platform')}
+                className="font-medium text-[#0D0F12] hover:underline underline-offset-4 whitespace-nowrap"
               >
-                Live App View
+                How the workspace runs
               </button>
+              <span aria-hidden="true" className="hidden sm:inline text-zinc-300">·</span>
               <button
                 type="button"
-                role="tab"
-                aria-selected={showcase === 'team'}
-                onClick={() => setShowcase('team')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  showcase === 'team' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={() => onNavigateScreen('security')}
+                className="hover:text-[#0D0F12] hover:underline underline-offset-4 transition-colors whitespace-nowrap"
               >
-                Team Routing
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={showcase === 'revisions'}
-                onClick={() => setShowcase('revisions')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  showcase === 'revisions' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Checkpoints
+                Sandbox &amp; secret boundaries
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12">
-            {/* Left Side: Conversational Brief & Progress */}
-            <div className="lg:col-span-5 p-6 sm:p-8 border-b lg:border-b-0 lg:border-r border-slate-200 bg-slate-50/60 space-y-5">
+          {/* Right column: Flat hairline workbench ledger — zero card-inside-card clutter */}
+          <div className="lg:col-span-6 border border-zinc-200 bg-white">
+            <div className="px-4 border-b border-zinc-200 flex items-center justify-between gap-4 bg-[#F3F4F6]/60">
+              <div className="flex items-center gap-5" role="tablist" aria-label="Workspace preview modes">
+                {([
+                  ['diff', 'Changes'],
+                  ['routing', 'Routing'],
+                  ['revisions', 'Revisions'],
+                ] as const).map(([id, label]) => {
+                  const active = tab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setTab(id)}
+                      className={`py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+                        active
+                          ? 'border-[#0D0F12] text-[#0D0F12]'
+                          : 'border-transparent text-zinc-500 hover:text-[#0D0F12]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="hidden sm:inline font-mono text-[11px] text-zinc-500 tabular-nums whitespace-nowrap">
+                client-portal
+              </span>
+            </div>
+
+            <div className="p-5 sm:p-6 space-y-5">
               <div className="space-y-1">
-                <div className="text-xs font-medium text-slate-500">Active Project Brief</div>
-                <p className="text-sm font-medium text-slate-900 leading-relaxed">
-                  &ldquo;Create a client membership portal with subscription billing, shared deliverables, and account settings.&rdquo;
+                <div className="text-[11px] font-medium text-zinc-500">Current task</div>
+                <p className="text-sm font-medium text-[#0D0F12]">
+                  Add client billing workflow, API validation, and responsive portal views.
                 </p>
               </div>
 
-              <div className="space-y-3 pt-2 border-t border-slate-200">
-                <div className="text-xs font-medium text-slate-500">Verified Milestones</div>
-                <ul className="space-y-2.5 text-xs sm:text-sm text-slate-700">
-                  <li className="flex items-start gap-2.5">
-                    <Check className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>Workspace structure &amp; database schema created</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <Check className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>Member sign-in &amp; billing workflow connected</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <Check className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>Desktop &amp; mobile preview verified ready to share</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-
-            {/* Right Side: Visual Product State */}
-            <div className="lg:col-span-7 p-6 sm:p-8 bg-white flex flex-col justify-between space-y-6">
-              {showcase === 'preview' && (
-                <div className="space-y-5">
-                  <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
-                    <div>
-                      <div className="text-sm font-semibold text-slate-900">Isolated Workspace Preview</div>
-                      <div className="text-xs text-slate-500">Interactive desktop &amp; 390px mobile preview backed by real build artifacts</div>
+              {tab === 'diff' && (
+                <div className="border-t border-zinc-200 divide-y divide-zinc-200">
+                  {DIFF_ROWS.map((row) => (
+                    <div key={row.file} className="py-3 flex items-baseline justify-between gap-4 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-mono text-[12px] text-[#0D0F12] truncate">{row.file}</div>
+                        <div className="text-zinc-500 mt-0.5 truncate">{row.summary}</div>
+                      </div>
+                      <div className="font-mono text-[11px] tabular-nums shrink-0 flex items-center gap-2">
+                        <span className="text-zinc-900">{row.added}</span>
+                        <span className="text-zinc-400">{row.removed}</span>
+                      </div>
                     </div>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                      <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Desktop &amp; mobile</span>
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                      <div className="text-xs text-slate-500">Backend &amp; Data</div>
-                      <div className="mt-1 text-sm font-semibold text-slate-900">SQLite &amp; API routes</div>
-                    </div>
-                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                      <div className="text-xs text-slate-500">Security</div>
-                      <div className="mt-1 text-sm font-semibold text-slate-900">Role-gated actions</div>
-                    </div>
-                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                      <div className="text-xs text-slate-500">Verification</div>
-                      <div className="mt-1 text-sm font-semibold text-slate-900">Build &amp; unit checks</div>
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 divide-y divide-slate-200 text-xs sm:text-sm">
-                    <div className="px-4 py-3 flex items-center justify-between gap-3">
-                      <span className="font-medium text-slate-900">Tap-to-edit visual inspector</span>
-                      <span className="text-slate-600">Click any preview element</span>
-                    </div>
-                    <div className="px-4 py-3 flex items-center justify-between gap-3">
-                      <span className="font-medium text-slate-900">Browser console &amp; layout audit</span>
-                      <span className="text-slate-600">Desktop + 390px check</span>
-                    </div>
-                  </div>
+                  ))}
                 </div>
               )}
 
-              {showcase === 'team' && (
-                <div className="space-y-5">
-                  <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
-                    <div>
-                      <div className="text-sm font-semibold text-slate-900">Multi-Model Team Orchestration</div>
-                      <div className="text-xs text-slate-500">Assign your preferred AI models to specialized roles</div>
-                    </div>
-                    <Users className="w-4 h-4 text-slate-600" aria-hidden="true" />
-                  </div>
-
-                  <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl text-xs sm:text-sm">
-                    <div className="p-4 flex items-center justify-between gap-4">
-                      <div>
-                        <div className="font-medium text-slate-900">Systems Architect</div>
-                        <div className="text-xs text-slate-500">Structures pages, data models, and security checks</div>
+              {tab === 'routing' && (
+                <div className="border-t border-zinc-200 divide-y divide-zinc-200">
+                  {ROUTING_ROWS.map((row) => (
+                    <div key={row.role} className="py-3.5 flex items-baseline justify-between gap-4 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#0D0F12]">{row.role}</div>
+                        <div className="text-zinc-500 mt-0.5">{row.scope}</div>
                       </div>
-                      <span className="text-xs font-medium text-slate-600 whitespace-nowrap">Any connected model</span>
+                      <span className="text-zinc-600 whitespace-nowrap shrink-0">{row.mode}</span>
                     </div>
-                    <div className="p-4 flex items-center justify-between gap-4">
-                      <div>
-                        <div className="font-medium text-slate-900">Application Builder</div>
-                        <div className="text-xs text-slate-500">Implements UI screens, forms, and live endpoints</div>
-                      </div>
-                      <span className="text-xs font-medium text-slate-600 whitespace-nowrap">Parallel execution</span>
-                    </div>
-                    <div className="p-4 flex items-center justify-between gap-4">
-                      <div>
-                        <div className="font-medium text-slate-900">Verification Reviewer</div>
-                        <div className="text-xs text-slate-500">Checks responsiveness, accessibility, and tests</div>
-                      </div>
-                      <span className="text-xs font-medium text-emerald-700 whitespace-nowrap">Automated audit</span>
-                    </div>
-                  </div>
+                  ))}
                 </div>
               )}
 
-              {showcase === 'revisions' && (
-                <div className="space-y-5">
-                  <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
-                    <div>
-                      <div className="text-sm font-semibold text-slate-900">Snapshot Checkpoints &amp; Hosting</div>
-                      <div className="text-xs text-slate-500">Every change is saved so you can restore or publish safely</div>
-                    </div>
-                    <FolderCheck className="w-4 h-4 text-slate-600" aria-hidden="true" />
-                  </div>
-
-                  <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl text-xs sm:text-sm">
-                    <div className="p-4 flex items-center justify-between gap-4">
-                      <div>
-                        <div className="font-medium text-slate-900">Checkpoint 4 · Client billing &amp; mobile layout</div>
-                        <div className="text-xs text-slate-500">Current active snapshot · Build verified</div>
+              {tab === 'revisions' && (
+                <div className="border-t border-zinc-200 divide-y divide-zinc-200">
+                  {REVISION_ROWS.map((row) => (
+                    <div key={row.rev} className="py-3.5 flex items-baseline justify-between gap-4 text-xs">
+                      <div className="min-w-0 flex items-baseline gap-3">
+                        <span className="font-mono text-[11px] text-zinc-500 tabular-nums shrink-0">{row.rev}</span>
+                        <div className="min-w-0">
+                          <div className="font-medium text-[#0D0F12] truncate">{row.label}</div>
+                          <div className="text-zinc-500 mt-0.5">{row.age}</div>
+                        </div>
                       </div>
-                      <span className="text-xs font-medium text-emerald-700 whitespace-nowrap">Active</span>
+                      <span className={`text-[11px] font-medium whitespace-nowrap shrink-0 ${row.state === 'Verified' ? 'text-[#0D0F12]' : 'text-zinc-500'}`}>
+                        {row.state}
+                      </span>
                     </div>
-                    <div className="p-4 flex items-center justify-between gap-4">
-                      <div>
-                        <div className="font-medium text-slate-900">Checkpoint 3 · Portal navigation &amp; dashboard</div>
-                        <div className="text-xs text-slate-500">Saved 18 minutes ago</div>
-                      </div>
-                      <span className="text-xs text-slate-500 whitespace-nowrap">Restore ready</span>
-                    </div>
-                    <div className="p-4 flex items-center justify-between gap-4">
-                      <div>
-                        <div className="font-medium text-slate-900">Direct Export</div>
-                        <div className="text-xs text-slate-500">Push to GitHub repository or publish live URL</div>
-                      </div>
-                      <span className="text-xs text-slate-600 whitespace-nowrap">One-click publish</span>
-                    </div>
-                  </div>
+                  ))}
                 </div>
               )}
 
-              <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-4 text-xs">
-                <span className="text-slate-500">Explore full workflow details on the Platform page</span>
+              <div className="pt-3 border-t border-zinc-200 flex items-center justify-between gap-4 text-xs text-zinc-500">
+                <span>Build, lint &amp; viewport verified before publish</span>
                 <button
                   type="button"
                   onClick={() => onNavigateScreen('platform')}
-                  className="font-medium text-slate-900 hover:underline underline-offset-4 whitespace-nowrap"
+                  className="font-medium text-[#0D0F12] hover:underline underline-offset-4 whitespace-nowrap shrink-0"
                 >
-                  View Platform &rarr;
+                  Architecture &rarr;
                 </button>
               </div>
             </div>
@@ -310,77 +230,132 @@ export function OverviewScreen({
         </div>
       </section>
 
-      {/* Asymmetric Capabilities Overview (Clean Editorial Numbering, No Triad Clichés) */}
-      <section className="px-4 sm:px-8 max-w-6xl mx-auto">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+      {/* Hairline Specification Band */}
+      <section className="border-y border-zinc-200 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-zinc-200">
+          {[
+            { label: 'Model routing', detail: 'OpenAI, Anthropic, Google, OpenRouter, or custom endpoints' },
+            { label: 'Isolated runtime', detail: 'Sandboxed dependencies, database, and live previews per project' },
+            { label: 'Diff & rollback', detail: 'Every run saves a snapshot revision you can inspect or restore' },
+            { label: 'Code ownership', detail: 'Export clean repositories directly to GitHub or Vercel' },
+          ].map((item) => (
+            <div key={item.label} className="py-6 lg:px-6 first:lg:pl-0 last:lg:pr-0 space-y-1.5">
+              <div className="text-xs font-semibold text-[#0D0F12]">{item.label}</div>
+              <p className="text-xs text-zinc-500 leading-relaxed">{item.detail}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Capabilities Ledger (2-col ruled rows, no cards) */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-8 py-16 lg:py-20">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12">
           <div className="lg:col-span-4 space-y-3">
-            <p className="text-xs font-medium text-slate-500">Core capabilities</p>
-            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 leading-snug text-balance">
-              Built for teams that ship real software.
+            <p className="text-xs font-medium text-zinc-500">Capabilities</p>
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.025em] text-[#0D0F12] leading-tight text-balance">
+              Engineered for shipping, not demos.
             </h2>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Combine your preferred AI models with real build verification, persistent databases, and instant previews in one place.
+            <p className="text-sm text-zinc-600 leading-relaxed">
+              Every project compiles, serves real API endpoints, stores data, and checks desktop and mobile layouts before you publish.
             </p>
           </div>
 
-          <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-8 border-t border-slate-200 pt-8 lg:border-t-0 lg:pt-0">
-            <div className="space-y-2 pb-6 border-b border-slate-200">
-              <h3 className="text-base font-semibold text-slate-900">01. Every AI model, unified</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Connect OpenAI, Anthropic, Google, OpenRouter, or custom model endpoints with your own keys and route tasks to the strongest model for each step.
-              </p>
-            </div>
-
-            <div className="space-y-2 pb-6 border-b border-slate-200">
-              <h3 className="text-base font-semibold text-slate-900">02. Isolated sandboxes &amp; previews</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Every application installs dependencies, builds, and runs inside an isolated workspace so you can inspect the live site before sharing.
-              </p>
-            </div>
-
-            <div className="space-y-2 pb-6 border-b border-slate-200 sm:border-b-0 sm:pb-0">
-              <h3 className="text-base font-semibold text-slate-900">03. Safe snapshot checkpoints</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Every completed task stores a clean snapshot revision. Compare changes side-by-side or revert to an earlier milestone at any moment.
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-base font-semibold text-slate-900">04. Own your code &amp; hosting</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Export clean repositories directly to GitHub, deploy to Vercel, or publish on custom domains with server-side secret protection.
-              </p>
-            </div>
+          <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-8 border-t border-zinc-200 pt-8 lg:border-t-0 lg:pt-0">
+            {[
+              {
+                num: '01',
+                title: 'Bring your own models',
+                body: 'Connect provider keys once and assign different models to planning, implementation, and review across the same repository.',
+              },
+              {
+                num: '02',
+                title: 'Real sandboxes & data browser',
+                body: 'Run full-stack apps with SQLite, PostgreSQL, or MySQL inside isolated directories and inspect tables directly in the workbench.',
+              },
+              {
+                num: '03',
+                title: 'Safe snapshot checkpoints',
+                body: 'Review line-by-line diffs for every completed run and roll back to any earlier milestone without losing prior work.',
+              },
+              {
+                num: '04',
+                title: 'Works with external coding agents',
+                body: 'Expose repo inspection tools over MCP and CLI so Claude Code, Codex, and Antigravity operate on your current repository.',
+              },
+            ].map((item) => (
+              <div key={item.num} className="pt-4 border-t border-zinc-200 space-y-2">
+                <div className="flex items-baseline gap-2.5">
+                  <span className="font-mono text-[11px] text-zinc-400 tabular-nums">{item.num}</span>
+                  <h3 className="text-sm font-semibold text-[#0D0F12]">{item.title}</h3>
+                </div>
+                <p className="text-sm text-zinc-600 leading-relaxed">{item.body}</p>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* Quiet Editorial Closing Band */}
-      <section className="px-4 sm:px-8 max-w-6xl mx-auto">
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-12 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-xl">
-            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 text-balance">
-              Ready to launch your workspace?
+      {/* In-flow Offline Tools Row — replaces floating black overlay buttons */}
+      {onOpenOfflineTool && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-8 pb-16">
+          <div className="border-t border-zinc-200 pt-10 grid grid-cols-1 md:grid-cols-2 gap-6">
+            <button
+              type="button"
+              onClick={() => onOpenOfflineTool('terminal')}
+              className="group text-left p-5 border border-zinc-200 bg-white hover:border-zinc-400 transition-colors flex items-start justify-between gap-4"
+            >
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-[#0D0F12]">Offline terminal</div>
+                <p className="text-xs text-zinc-600 leading-relaxed">
+                  Launch the browser-local shell immediately without signing in or connecting to a remote server.
+                </p>
+              </div>
+              <ArrowUpRight className="w-4 h-4 text-zinc-400 group-hover:text-[#0D0F12] shrink-0 mt-0.5 transition-colors" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenOfflineTool('local_models')}
+              className="group text-left p-5 border border-zinc-200 bg-white hover:border-zinc-400 transition-colors flex items-start justify-between gap-4"
+            >
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-[#0D0F12]">Local AI models</div>
+                <p className="text-xs text-zinc-600 leading-relaxed">
+                  Download and run compatible open-weight models directly in the browser for offline work.
+                </p>
+              </div>
+              <ArrowUpRight className="w-4 h-4 text-zinc-400 group-hover:text-[#0D0F12] shrink-0 mt-0.5 transition-colors" aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Quiet closing action row */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-8 pt-10 border-t border-zinc-200">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-1.5 max-w-xl">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.025em] text-[#0D0F12]">
+              Start in an isolated workspace.
             </h2>
-            <p className="text-sm text-slate-600">
-              Create an account to start building with isolated workspaces, or review security and frequently asked questions first.
+            <p className="text-sm text-zinc-600">
+              Create an account to connect models and deploy apps, or review the FAQ first.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={() => onNavigateScreen('faq')}
-              className="px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-900 bg-slate-50 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+              className="px-4 py-2 text-xs sm:text-sm font-medium text-[#0D0F12] bg-white hover:bg-zinc-100 border border-zinc-300 rounded-md transition-colors whitespace-nowrap"
             >
               Read FAQ
             </button>
             <button
               type="button"
               onClick={() => onNavigateScreen('auth', 'register')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-xs rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-5 py-2 text-xs sm:text-sm font-medium bg-[#0D0F12] hover:bg-zinc-800 text-white rounded-md transition-colors whitespace-nowrap"
             >
               <span>Create workspace</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>

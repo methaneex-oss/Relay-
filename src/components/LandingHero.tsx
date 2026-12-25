@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Layers, Menu, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import type { ExperienceMode, ExperienceModeProfile } from '../core/types';
 import { AuthScreen, type AuthUser } from './AuthScreen';
 import {
@@ -38,6 +38,7 @@ interface LandingHeroProps {
   tagline: string;
   draftPrompt?: string;
   onChangeDraftPrompt?: (val: string) => void;
+  onOpenOfflineTool?: (tool: 'terminal' | 'local_models') => void;
   onAuthenticated: (user: AuthUser) => void;
 }
 
@@ -54,6 +55,7 @@ export function LandingHero({
   tagline,
   draftPrompt = '',
   onChangeDraftPrompt,
+  onOpenOfflineTool,
   onAuthenticated,
 }: LandingHeroProps) {
   const [screen, setScreen] = useState<PublicScreen>(() => {
@@ -111,91 +113,90 @@ export function LandingHero({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col selection:bg-blue-600 selection:text-white">
-      {/* Strict 3-Zone Single-Row Top Bar */}
-      <header className="sticky top-0 z-40 h-14 bg-slate-50/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4 sm:gap-8">
-        {/* Zone 1: Clean single-line Brand Wordmark */}
-        <a
-          href="#overview"
-          onClick={(e) => {
-            e.preventDefault();
-            navigateScreen('overview');
-          }}
-          className="inline-flex items-center gap-2.5 text-slate-900 whitespace-nowrap shrink-0"
-        >
-          <img
-            src="/icon.svg"
-            alt=""
-            className="w-7 h-7 rounded-lg shadow-xs shrink-0"
-          />
-          <span className="sm:hidden text-sm font-semibold tracking-tight whitespace-nowrap">
-            {shortName || appName}
-          </span>
-          <span className="hidden sm:inline text-sm font-semibold tracking-tight whitespace-nowrap">
-            {appName}
-          </span>
-        </a>
-
-        {/* Zone 2: Clean Typography Nav Links (Desktop) */}
-        <nav className="hidden md:flex items-center gap-7 text-sm" aria-label="Public site navigation">
-          {PUBLIC_NAV_ITEMS.map((item) => {
-            const active = screen === item.id;
-            return (
-              <a
-                key={item.id}
-                href={formatPublicHashRoute(item.id)}
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigateScreen(item.id);
-                }}
-                className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b ${
-                  active
-                    ? 'text-slate-900 font-medium border-blue-600'
-                    : 'text-slate-600 hover:text-slate-900 border-transparent'
-                }`}
-              >
-                {item.label}
-              </a>
-            );
-          })}
-        </nav>
-
-        {/* Zone 3: Quiet Sign in & Compact Primary Action / Mobile Menu */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <PWAInstallButton compact />
-
-          <button
-            type="button"
-            onClick={() => navigateScreen('auth', 'login')}
-            className="text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 px-2.5 py-2 transition-colors whitespace-nowrap shrink-0"
+    <div className="min-h-screen bg-[#F8F9FA] text-[#0D0F12] flex flex-col">
+      {/* Strict 3-zone top bar */}
+      <header className="sticky top-0 z-40 border-b border-zinc-200 bg-[#F8F9FA]/95 backdrop-blur-sm">
+        <div className="max-w-7xl mx-auto h-14 px-4 sm:px-8 flex items-center justify-between gap-4 sm:gap-8">
+          <a
+            href="#overview"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateScreen('overview');
+            }}
+            className="text-[15px] font-semibold tracking-[-0.02em] text-[#0D0F12] whitespace-nowrap shrink-0"
+            style={{ fontFamily: 'var(--font-display)' }}
           >
-            Sign in
-          </button>
+            <span className="sm:hidden">{shortName || appName}</span>
+            <span className="hidden sm:inline">{appName}</span>
+          </a>
 
-          <button
-            type="button"
-            onClick={() => navigateScreen('auth', 'register')}
-            className="hidden sm:inline-flex items-center justify-center px-3.5 py-2 text-xs font-medium text-slate-900 bg-white hover:bg-slate-200 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            Create workspace
-          </button>
+          <nav className="hidden md:flex items-center gap-7 text-[13px]" aria-label="Public site navigation">
+            {PUBLIC_NAV_ITEMS.map((item) => {
+              const active = screen === item.id;
+              return (
+                <a
+                  key={item.id}
+                  href={formatPublicHashRoute(item.id)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateScreen(item.id);
+                  }}
+                  className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b ${
+                    active
+                      ? 'text-[#0D0F12] font-medium border-[#0D0F12]'
+                      : 'text-zinc-600 hover:text-[#0D0F12] border-transparent'
+                  }`}
+                >
+                  {item.label}
+                </a>
+              );
+            })}
+          </nav>
 
-          <button
-            type="button"
-            aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            aria-expanded={mobileNavOpen}
-            onClick={() => setMobileNavOpen((v) => !v)}
-            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-slate-900 hover:bg-slate-200 transition-colors shrink-0"
-          >
-            {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <PWAInstallButton compact />
+
+            <button
+              type="button"
+              onClick={() => navigateScreen('auth', 'login')}
+              className="hidden sm:inline-flex text-[13px] font-medium text-zinc-600 hover:text-[#0D0F12] px-2 py-1.5 transition-colors whitespace-nowrap shrink-0"
+            >
+              Sign in
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateScreen('auth', 'register')}
+              className="hidden sm:inline-flex items-center justify-center px-3.5 py-2 text-xs font-medium text-white bg-[#0D0F12] hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              Create workspace
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateScreen('auth', 'login')}
+              className="sm:hidden text-xs font-medium text-[#0D0F12] px-2.5 py-2 transition-colors whitespace-nowrap shrink-0"
+            >
+              Sign in
+            </button>
+
+            <button
+              type="button"
+              aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen((v) => !v)}
+              className="md:hidden inline-flex items-center justify-center w-10 h-10 -mr-1.5 rounded-md text-[#0D0F12] hover:bg-zinc-200/70 transition-colors shrink-0"
+            >
+              {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Mobile Navigation Drawer */}
       {mobileNavOpen && (
         <nav
-          className="md:hidden bg-white border-b border-slate-200 px-4 py-4 space-y-1"
+          className="md:hidden bg-white border-b border-zinc-200 px-4 py-4 space-y-1"
           aria-label="Mobile navigation"
         >
           {PUBLIC_NAV_ITEMS.map((item) => {
@@ -205,19 +206,43 @@ export function LandingHero({
                 key={item.id}
                 type="button"
                 onClick={() => navigateScreen(item.id)}
-                className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                  active ? 'bg-slate-100 text-slate-900' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                className={`w-full text-left px-3 py-2.5 rounded-md text-sm font-medium transition-colors ${
+                  active ? 'bg-zinc-100 text-[#0D0F12]' : 'text-zinc-600 hover:bg-zinc-50 hover:text-[#0D0F12]'
                 }`}
               >
                 {item.label}
               </button>
             );
           })}
-          <div className="pt-2 mt-2 border-t border-slate-200 flex items-center gap-2">
+          {onOpenOfflineTool && (
+            <div className="pt-2 mt-2 border-t border-zinc-200 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  onOpenOfflineTool('terminal');
+                }}
+                className="px-3 py-2 text-xs font-medium text-zinc-700 border border-zinc-200 rounded-md hover:bg-zinc-50"
+              >
+                Offline terminal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  onOpenOfflineTool('local_models');
+                }}
+                className="px-3 py-2 text-xs font-medium text-zinc-700 border border-zinc-200 rounded-md hover:bg-zinc-50"
+              >
+                Local AI
+              </button>
+            </div>
+          )}
+          <div className="pt-2 mt-2 border-t border-zinc-200">
             <button
               type="button"
               onClick={() => navigateScreen('auth', 'register')}
-              className="w-full py-2.5 px-4 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 shadow-xs rounded-lg transition-colors"
+              className="w-full py-2.5 px-4 text-sm font-medium text-white bg-[#0D0F12] hover:bg-zinc-800 rounded-md transition-colors"
             >
               Create workspace
             </button>
@@ -225,7 +250,6 @@ export function LandingHero({
         </nav>
       )}
 
-      {/* Multi-Screen Content Area */}
       <main className="flex-1">
         {screen === 'overview' && (
           <OverviewScreen
@@ -234,6 +258,7 @@ export function LandingHero({
             onChangeDraftPrompt={updatePrompt}
             onSubmitPrompt={handleHeroPromptSubmit}
             onNavigateScreen={navigateScreen}
+            onOpenOfflineTool={onOpenOfflineTool}
           />
         )}
 
@@ -267,69 +292,85 @@ export function LandingHero({
         )}
       </main>
 
-      {/* Quiet Multi-Column Editorial Footer */}
-      <footer className="border-t border-slate-200 bg-white px-4 sm:px-8 py-12">
-        <div className="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
-          <div className="space-y-2">
-            <div className="font-semibold text-slate-900">{appName}</div>
-            <p className="text-xs text-slate-500 leading-relaxed max-w-xs">
-              Multi-model software engineering workspace with isolated sandboxes, revisions, and live previews.
+      {/* Quiet hairline footer (includes offline tools cleanly in flow — zero floating overlap) */}
+      <footer className="border-t border-zinc-200 bg-white px-4 sm:px-8 py-12">
+        <div className="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-8 text-xs">
+          <div className="col-span-2 sm:col-span-3 lg:col-span-2 space-y-2.5">
+            <div className="text-sm font-semibold tracking-[-0.02em] text-[#0D0F12]" style={{ fontFamily: 'var(--font-display)' }}>
+              {appName}
+            </div>
+            <p className="text-zinc-500 leading-relaxed max-w-xs">
+              Multi-model software engineering workspace with isolated sandboxes, revision diffs, and live previews.
             </p>
           </div>
 
           <div className="space-y-2.5">
-            <div className="text-xs font-semibold text-slate-900">Product</div>
-            <ul className="space-y-2 text-xs text-slate-600">
+            <div className="font-semibold text-[#0D0F12]">Product</div>
+            <ul className="space-y-2 text-zinc-600">
               <li>
-                <button type="button" onClick={() => navigateScreen('overview')} className="hover:text-slate-900">
+                <button type="button" onClick={() => navigateScreen('overview')} className="hover:text-[#0D0F12]">
                   Overview
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => navigateScreen('platform')} className="hover:text-slate-900">
+                <button type="button" onClick={() => navigateScreen('platform')} className="hover:text-[#0D0F12]">
                   Platform
                 </button>
               </li>
-            </ul>
-          </div>
-
-          <div className="space-y-2.5">
-            <div className="text-xs font-semibold text-slate-900">Trust &amp; Answers</div>
-            <ul className="space-y-2 text-xs text-slate-600">
               <li>
-                <button type="button" onClick={() => navigateScreen('security')} className="hover:text-slate-900">
+                <button type="button" onClick={() => navigateScreen('security')} className="hover:text-[#0D0F12]">
                   Security
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => navigateScreen('faq')} className="hover:text-slate-900">
+                <button type="button" onClick={() => navigateScreen('faq')} className="hover:text-[#0D0F12]">
                   FAQ
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => navigateScreen('privacy')} className="hover:text-slate-900">
-                  Privacy Policy
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => navigateScreen('terms')} className="hover:text-slate-900">
-                  Terms of Service
                 </button>
               </li>
             </ul>
           </div>
 
           <div className="space-y-2.5">
-            <div className="text-xs font-semibold text-slate-900">Workspace</div>
-            <ul className="space-y-2 text-xs text-slate-600">
+            <div className="font-semibold text-[#0D0F12]">Local tools</div>
+            <ul className="space-y-2 text-zinc-600">
+              {onOpenOfflineTool && (
+                <>
+                  <li>
+                    <button type="button" onClick={() => onOpenOfflineTool('terminal')} className="hover:text-[#0D0F12]">
+                      Offline terminal
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" onClick={() => onOpenOfflineTool('local_models')} className="hover:text-[#0D0F12]">
+                      Local AI models
+                    </button>
+                  </li>
+                </>
+              )}
               <li>
-                <button type="button" onClick={() => navigateScreen('auth', 'login')} className="hover:text-slate-900">
+                <button type="button" onClick={() => navigateScreen('auth', 'login')} className="hover:text-[#0D0F12]">
                   Sign in
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => navigateScreen('auth', 'register')} className="hover:text-slate-900">
+                <button type="button" onClick={() => navigateScreen('auth', 'register')} className="hover:text-[#0D0F12]">
                   Create workspace
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div className="space-y-2.5">
+            <div className="font-semibold text-[#0D0F12]">Legal</div>
+            <ul className="space-y-2 text-zinc-600">
+              <li>
+                <button type="button" onClick={() => navigateScreen('privacy')} className="hover:text-[#0D0F12]">
+                  Privacy Policy
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => navigateScreen('terms')} className="hover:text-[#0D0F12]">
+                  Terms of Service
                 </button>
               </li>
             </ul>
