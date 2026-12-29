@@ -16,17 +16,24 @@ import readline from 'node:readline';
 
 import {
   HYBRID_REPO_TOOL_DEFINITIONS,
+  LOCAL_REPO_PROMPTS,
+  LOCAL_REPO_RESOURCES,
   LOCAL_REPO_TOOL_DEFINITIONS,
   buildRepoMemoryArgs,
   detectLocalAgents,
   executeLocalRepoTool,
   formatMcpText,
+  getLocalRepoDiff,
+  getLocalRepoInstructions,
+  getLocalRepoLog,
+  getLocalRepoPrompt,
   getLocalRepoStatus,
   isHybridRepoToolName,
   isLocalRepoToolName,
   listLocalRepoTree,
   negotiateProtocolVersion,
   readLocalRepoFile,
+  readLocalRepoResource,
   searchLocalRepo,
 } from './localRepoTools.mjs';
 
@@ -92,23 +99,38 @@ Commands:
   approvals list [--status pending]  List approval requests
   mcp info                           Show MCP endpoint discovery metadata
   mcp tools                          List authorized MCP tools
+  mcp resources                      List MCP resources
+  mcp read <uri>                     Read a remote or local relayforge:// resource URI
+  mcp prompts                        List available MCP prompts
   mcp call <toolName> [jsonArgs]     Invoke an MCP tool directly
-  mcp-stdio [--cwd <dir>]            Run stdio MCP server (local current-repo tools work offline + remote /api/mcp when configured)
-  repo status [--cwd <dir>]          Inspect caller's current repository (git, stack, scripts)
+  mcp-stdio [--cwd <dir>]            Run stdio MCP server (local tools + resources + prompts offline, plus remote /api/mcp)
+  repo status [--cwd <dir>]          Inspect caller's current repository (git, stack, scripts, instruction files)
   repo tree [--subdir D] [--cwd D]   List files inside caller's current repository
   repo read <path> [--cwd <dir>]     Read a UTF-8 file inside caller's current repository (blocks secrets)
   repo search <query> [--cwd <dir>]  Literal text search inside caller's current repository
-  repo agents                        Detect installed local coding agent CLIs & model servers
-  setup [--url <https://host>]       Print Claude Code, Codex CLI, and Antigravity install configs for current repo
+  repo diff [--staged] [--ref R]     Inspect git diff inside caller's current repo (strips secret files)
+  repo log [--limit N] [--cwd <dir>] Show recent git commits inside caller's current repository
+  repo instructions [--cwd <dir>]    Read AGENTS.md, CLAUDE.md, CODEX.md, GEMINI.md, .cursorrules
+  repo agents                        Detect installed coding agent CLIs (claude, codex, gemini, agy, cursor, aider)
+  doctor [--cwd <dir>] [--strict]    Diagnose Node, agent CLIs, global skill installs, repo state & remote /api/mcp
+  init [options]                     Write safe MCP configs (no secrets) for coding agents in the current repo
+    --client <claude|codex|antigravity|cursor|all>  Target client(s) (default: all)
+    --global                         Also update global ~/.gemini/config/mcp_config.json (for Antigravity)
+    --install-skill                  Copy RelayForge skill to ~/.agents/skills and ~/.claude/skills
+    --force                          Overwrite an existing "relayforge" entry
+    --dry-run                        Print planned changes without writing files
+  setup [--url <https://host>]       Print Claude Code, Codex CLI, Antigravity, Cursor & HTTP MCP setup configs
 
 Global flags (override env vars):
   --url <https://host>               Overrides RELAYFORGE_URL / AGENTBRIDGE_URL
   --token <rly_...>                  Overrides RELAYFORGE_TOKEN / AGENTBRIDGE_TOKEN
   --workspace <workspaceId>          Overrides RELAYFORGE_WORKSPACE / AGENTBRIDGE_WORKSPACE
-  --json                             Output raw JSON (default for structured output)
+  --json                             Output raw JSON (for setup / doctor / scripts)
 
 Examples:
-  node cli/agentbridge.mjs repo status
+  node cli/agentbridge.mjs doctor
+  node cli/agentbridge.mjs init --client all --install-skill
+  node cli/agentbridge.mjs repo diff --staged
   node cli/agentbridge.mjs mcp-stdio
   node cli/agentbridge.mjs setup --url "https://your-relayforge-host"
   RELAYFORGE_URL="http://localhost:3000" RELAYFORGE_TOKEN="rly_..." node cli/agentbridge.mjs bridge --worktree
@@ -119,19 +141,19 @@ Examples:
 
 function requireConfig(cfg) {
   if (!cfg.baseUrl) {
-    throw new Error('Missing server URL. Set AGENTBRIDGE_URL or pass --url <https://host>.');
+    throw new Error('Missing server URL. Set RELAYFORGE_URL or pass --url <https://host>.');
   }
   let parsed;
   try {
     parsed = new URL(cfg.baseUrl);
   } catch {
-    throw new Error(`Invalid AGENTBRIDGE_URL: ${cfg.baseUrl}`);
+    throw new Error(`Invalid RELAYFORGE_URL: ${cfg.baseUrl}`);
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('AGENTBRIDGE_URL must start with http:// or https://');
+    throw new Error('RELAYFORGE_URL must start with http:// or https://');
   }
   if (!cfg.token) {
-    throw new Error('Missing auth token. Set AGENTBRIDGE_TOKEN (your rly_... Personal Access Key) or pass --token.');
+    throw new Error('Missing auth token. Set RELAYFORGE_TOKEN (your rly_... Personal Access Key) or pass --token.');
   }
 }
 
@@ -140,12 +162,14 @@ async function callMcpEndpoint(cfg, payload) {
     'Content-Type': 'application/json',
     Accept: 'application/json',
     Authorization: `Bearer ${cfg.token}`,
+    'MCP-Protocol-Version': '2025-03-26',
   };
   if (cfg.workspaceId) headers['x-workspace-id'] = cfg.workspaceId;
 
   const res = await fetch(`${cfg.baseUrl}/api/mcp`, {
     method: 'POST',
     headers,
+    signal: AbortSignal.timeout(15_000),
     body: JSON.stringify(payload),
   });
 
@@ -212,48 +236,116 @@ function writeJsonRpc(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
 }
 
-function buildSetupGuide(cfg, args) {
+function buildSetupData(cfg) {
   const cliPath = path.resolve(process.argv[1] || 'cli/agentbridge.mjs');
+  const skillSrc = path.resolve(path.dirname(cliPath), '..', '.agents', 'skills', 'relayforge');
   const urlPlaceholder = cfg.baseUrl || 'https://<your-relayforge-host>';
+  const stdioEntry = {
+    command: 'node',
+    args: [cliPath, 'mcp-stdio'],
+    env: {
+      RELAYFORGE_URL: '${RELAYFORGE_URL}',
+      RELAYFORGE_TOKEN: '${RELAYFORGE_TOKEN}',
+    },
+  };
+  return {
+    cliPath,
+    skillSource: skillSrc,
+    serverUrl: urlPlaceholder,
+    httpEndpoint: `${urlPlaceholder}/api/mcp`,
+    clients: {
+      claudeCode: {
+        commandOffline: `claude mcp add relayforge -- node "${cliPath}" mcp-stdio`,
+        commandConnected: `claude mcp add relayforge -e RELAYFORGE_URL="${urlPlaceholder}" -e RELAYFORGE_TOKEN="rly_YOUR_KEY" -- node "${cliPath}" mcp-stdio`,
+        configFile: '.mcp.json',
+        json: { mcpServers: { relayforge: stdioEntry } },
+      },
+      codexCli: {
+        commandConnected: `codex mcp add relayforge --env RELAYFORGE_URL="${urlPlaceholder}" --env RELAYFORGE_TOKEN="rly_YOUR_KEY" -- node "${cliPath}" mcp-stdio`,
+        configFile: '.codex/config.toml',
+        toml: [
+          '[mcp_servers.relayforge]',
+          'command = "node"',
+          `args = [${JSON.stringify(cliPath)}, "mcp-stdio"]`,
+          '',
+          '[mcp_servers.relayforge.env]',
+          `RELAYFORGE_URL = ${JSON.stringify(urlPlaceholder)}`,
+          '# Set RELAYFORGE_TOKEN in your shell environment before running codex',
+        ].join('\n'),
+      },
+      antigravity: {
+        command: `agy mcp add relayforge "node ${cliPath} mcp-stdio"`,
+        configFile: '~/.gemini/config/mcp_config.json',
+        json: {
+          mcpServers: {
+            relayforge: {
+              command: 'node',
+              args: [cliPath, 'mcp-stdio'],
+              env: {
+                RELAYFORGE_URL: urlPlaceholder,
+                RELAYFORGE_TOKEN: 'rly_YOUR_KEY',
+              },
+            },
+          },
+        },
+      },
+      cursor: {
+        configFile: '.cursor/mcp.json',
+        json: { mcpServers: { relayforge: stdioEntry } },
+      },
+      streamableHttp: {
+        url: `${urlPlaceholder}/api/mcp`,
+        json: {
+          mcpServers: {
+            relayforge_http: {
+              url: `${urlPlaceholder}/api/mcp`,
+              headers: {
+                Authorization: 'Bearer rly_YOUR_KEY',
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+function buildSetupGuide(cfg, outputJson = false) {
+  const data = buildSetupData(cfg);
+  if (outputJson) {
+    return JSON.stringify(data, null, 2);
+  }
   const lines = [
     '# RelayForge setup for the current repository',
     '',
+    '## Quick automated setup (writes safe configs without secrets)',
+    `node "${data.cliPath}" init --client all --install-skill`,
+    `node "${data.cliPath}" doctor --url "${data.serverUrl}"`,
+    '',
     '## 1. Install skill globally (Codex, Antigravity, Claude Code)',
-    `SKILL_SRC="${path.resolve(path.dirname(cliPath), '..', '.agents', 'skills', 'relayforge')}"`,
+    `SKILL_SRC="${data.skillSource}"`,
     'mkdir -p ~/.agents/skills ~/.claude/skills',
     'cp -r "$SKILL_SRC" ~/.agents/skills/relayforge',
     'cp -r "$SKILL_SRC" ~/.claude/skills/relayforge',
     '',
     '## 2. Claude Code (run inside your target repo)',
-    `claude mcp add relayforge -- node "${cliPath}" mcp-stdio`,
-    `# Or with RelayForge workspace sync:`,
-    `claude mcp add relayforge -e RELAYFORGE_URL="${urlPlaceholder}" -e RELAYFORGE_TOKEN="rly_YOUR_KEY" -- node "${cliPath}" mcp-stdio`,
+    data.clients.claudeCode.commandOffline,
+    '# Or with RelayForge workspace sync:',
+    data.clients.claudeCode.commandConnected,
     '',
     '## 3. OpenAI Codex CLI (run inside your target repo)',
-    `codex mcp add relayforge --env RELAYFORGE_URL="${urlPlaceholder}" --env RELAYFORGE_TOKEN="rly_YOUR_KEY" -- node "${cliPath}" mcp-stdio`,
+    data.clients.codexCli.commandConnected,
     '',
     '## 4. Google Antigravity',
-    `agy mcp add relayforge "node ${cliPath} mcp-stdio"`,
+    data.clients.antigravity.command,
+    `# Or merge into ${data.clients.antigravity.configFile}`,
     '',
-    '## Local .mcp.json snippet (target repo root, keep real tokens in env)',
-    JSON.stringify(
-      {
-        mcpServers: {
-          relayforge: {
-            command: 'node',
-            args: [cliPath, 'mcp-stdio'],
-            env: {
-              RELAYFORGE_URL: '${RELAYFORGE_URL}',
-              RELAYFORGE_TOKEN: '${RELAYFORGE_TOKEN}',
-            },
-          },
-        },
-      },
-      null,
-      2
-    ),
+    '## 5. Cursor (.cursor/mcp.json) or Claude (.mcp.json)',
+    JSON.stringify(data.clients.claudeCode.json, null, 2),
+    '',
+    '## 6. Direct Streamable HTTP MCP (hosted workspace tools)',
+    JSON.stringify(data.clients.streamableHttp.json, null, 2),
   ];
-  void args;
   return lines.join('\n');
 }
 
@@ -305,12 +397,13 @@ async function runStdioBridge(cfg, repoRoot = process.cwd()) {
             protocolVersion,
             capabilities: {
               tools: { listChanged: false },
-              ...(remoteEnabled ? { resources: { subscribe: false, listChanged: false } } : {}),
+              resources: { subscribe: false, listChanged: false },
+              prompts: { listChanged: false },
             },
-            serverInfo: { name: 'RelayForge', version: '1.0.0' },
+            serverInfo: { name: 'RelayForge', version: '1.1.0' },
             instructions: remoteEnabled
-              ? 'Local relayforge_repo_* tools inspect the caller current repository. Remote tools connect to the configured RelayForge workspace.'
-              : 'Running in offline current-repo mode. Set RELAYFORGE_URL and RELAYFORGE_TOKEN to also unlock hosted RelayForge workspace and memory tools.',
+              ? 'Local relayforge_repo_* tools, resources, and prompts inspect the caller current repository. Remote tools connect to the configured RelayForge workspace.'
+              : 'Running in offline current-repo mode with local tools, resources, and prompts. Set RELAYFORGE_URL and RELAYFORGE_TOKEN to also unlock hosted RelayForge workspace and memory tools.',
           },
         });
         continue;
@@ -343,6 +436,131 @@ async function runStdioBridge(cfg, repoRoot = process.cwd()) {
           ...remoteTools,
         ];
         writeJsonRpc({ jsonrpc: '2.0', id: reqId, result: { tools: merged } });
+        continue;
+      }
+
+      if (msg.method === 'resources/list') {
+        let remoteResources = [];
+        if (remoteEnabled) {
+          try {
+            const { body } = await callMcpEndpoint(cfg, msg);
+            if (Array.isArray(body?.result?.resources)) {
+              remoteResources = body.result.resources;
+            }
+          } catch (err) {
+            process.stderr.write(
+              `[relayforge] Remote MCP resources unavailable, serving local current-repo resources only: ${
+                err instanceof Error ? err.message : String(err)
+              }\n`
+            );
+          }
+        }
+        writeJsonRpc({
+          jsonrpc: '2.0',
+          id: reqId,
+          result: { resources: [...LOCAL_REPO_RESOURCES, ...remoteResources] },
+        });
+        continue;
+      }
+
+      if (msg.method === 'resources/read') {
+        const uri = String(params.uri || '').trim();
+        if (uri.startsWith('relayforge://repo/')) {
+          const localRes = readLocalRepoResource(resolvedRoot, uri);
+          if (!localRes.ok) {
+            writeJsonRpc({
+              jsonrpc: '2.0',
+              id: reqId,
+              error: { code: -32602, message: localRes.error },
+            });
+          } else {
+            writeJsonRpc({
+              jsonrpc: '2.0',
+              id: reqId,
+              result: { contents: localRes.contents },
+            });
+          }
+          continue;
+        }
+        if (!remoteEnabled) {
+          writeJsonRpc({
+            jsonrpc: '2.0',
+            id: reqId,
+            error: {
+              code: -32602,
+              message: `Resource "${uri}" requires RELAYFORGE_URL and RELAYFORGE_TOKEN (or is unknown).`,
+            },
+          });
+          continue;
+        }
+        const { status, body } = await callMcpEndpoint(cfg, msg);
+        if (status !== 202 && body !== null && body !== undefined) {
+          writeJsonRpc(body);
+        }
+        continue;
+      }
+
+      if (msg.method === 'prompts/list') {
+        let remotePrompts = [];
+        if (remoteEnabled) {
+          try {
+            const { body } = await callMcpEndpoint(cfg, msg);
+            if (Array.isArray(body?.result?.prompts)) {
+              remotePrompts = body.result.prompts;
+            }
+          } catch {
+            // Remote server may not expose prompts yet; serve local prompts cleanly.
+          }
+        }
+        writeJsonRpc({
+          jsonrpc: '2.0',
+          id: reqId,
+          result: { prompts: [...LOCAL_REPO_PROMPTS, ...remotePrompts] },
+        });
+        continue;
+      }
+
+      if (msg.method === 'prompts/get') {
+        const promptName = String(params.name || '').trim();
+        const promptArgs =
+          params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
+            ? params.arguments
+            : {};
+        if (LOCAL_REPO_PROMPTS.some((p) => p.name === promptName)) {
+          const promptRes = getLocalRepoPrompt(resolvedRoot, promptName, promptArgs);
+          if (!promptRes.ok) {
+            writeJsonRpc({
+              jsonrpc: '2.0',
+              id: reqId,
+              error: { code: -32602, message: promptRes.error },
+            });
+          } else {
+            writeJsonRpc({
+              jsonrpc: '2.0',
+              id: reqId,
+              result: {
+                description: promptRes.description,
+                messages: promptRes.messages,
+              },
+            });
+          }
+          continue;
+        }
+        if (!remoteEnabled) {
+          writeJsonRpc({
+            jsonrpc: '2.0',
+            id: reqId,
+            error: {
+              code: -32602,
+              message: `Prompt "${promptName}" requires RELAYFORGE_URL and RELAYFORGE_TOKEN (or is unknown).`,
+            },
+          });
+          continue;
+        }
+        const { status, body } = await callMcpEndpoint(cfg, msg);
+        if (status !== 202 && body !== null && body !== undefined) {
+          writeJsonRpc(body);
+        }
         continue;
       }
 
@@ -440,6 +658,7 @@ async function callApiJson(cfg, apiPath, options = {}) {
   const res = await fetch(`${cfg.baseUrl}${apiPath}`, {
     ...options,
     headers,
+    signal: AbortSignal.timeout(15_000),
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
   const text = await res.text();
@@ -1160,8 +1379,247 @@ async function runLlamaServerCommand(args) {
   });
 }
 
+function mergeJsonMcpFile(filePath, serverEntry, { force = false, dryRun = false } = {}) {
+  let existing = {};
+  if (fs.existsSync(filePath)) {
+    const raw = fs.readFileSync(filePath, 'utf8').trim();
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return { path: filePath, action: 'error', reason: 'Existing file is not a JSON object.' };
+        }
+        existing = parsed;
+      } catch (err) {
+        return {
+          path: filePath,
+          action: 'error',
+          reason: `Existing JSON could not be parsed: ${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+    }
+  }
+  const existingServers =
+    existing.mcpServers && typeof existing.mcpServers === 'object' && !Array.isArray(existing.mcpServers)
+      ? existing.mcpServers
+      : {};
+  if (existingServers.relayforge && !force) {
+    return { path: filePath, action: 'skipped', reason: 'Entry "relayforge" already exists (pass --force to overwrite).' };
+  }
+  const next = {
+    ...existing,
+    mcpServers: {
+      ...existingServers,
+      relayforge: serverEntry,
+    },
+  };
+  if (!dryRun) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  }
+  return { path: filePath, action: dryRun ? 'would_write' : 'written', reason: null };
+}
+
+function mergeCodexTomlFile(filePath, cliPath, serverUrl, { force = false, dryRun = false } = {}) {
+  const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : '';
+  const hasEntry = /^\[mcp_servers\.relayforge\]/m.test(existing);
+  if (hasEntry && !force) {
+    return { path: filePath, action: 'skipped', reason: 'Section [mcp_servers.relayforge] already exists (pass --force to overwrite).' };
+  }
+  const envBlock = [
+    '[mcp_servers.relayforge]',
+    'command = "node"',
+    `args = [${JSON.stringify(cliPath)}, "mcp-stdio"]`,
+    ...(serverUrl
+      ? [
+          '',
+          '[mcp_servers.relayforge.env]',
+          `RELAYFORGE_URL = ${JSON.stringify(serverUrl)}`,
+          '# Export RELAYFORGE_TOKEN in your shell before launching Codex CLI (never commit tokens).',
+        ]
+      : []),
+    '',
+  ].join('\n');
+
+  let next = existing;
+  if (hasEntry && force) {
+    next = existing.replace(
+      /\[mcp_servers\.relayforge\][\s\S]*?(?=\n\[(?!mcp_servers\.relayforge\.)|$)/g,
+      ''
+    ).trimEnd();
+    next = next ? `${next}\n\n${envBlock}` : envBlock;
+  } else {
+    next = existing.trimEnd() ? `${existing.trimEnd()}\n\n${envBlock}` : envBlock;
+  }
+  if (!dryRun) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, next, 'utf8');
+  }
+  return { path: filePath, action: dryRun ? 'would_write' : 'written', reason: null };
+}
+
+async function runDoctorCommand(cfg, args) {
+  const repoRoot = path.resolve(getFlagValue(args, '--cwd') || process.cwd());
+  const strict = args.includes('--strict');
+  const agents = detectLocalAgents();
+  const repo = getLocalRepoStatus(repoRoot);
+  const home = os.homedir();
+  const skills = {
+    agentsGlobal: fs.existsSync(path.join(home, '.agents', 'skills', 'relayforge', 'SKILL.md')),
+    claudeGlobal: fs.existsSync(path.join(home, '.claude', 'skills', 'relayforge', 'SKILL.md')),
+    codexConfigRepo: fs.existsSync(path.join(repoRoot, '.codex', 'config.toml')),
+    mcpJsonRepo: fs.existsSync(path.join(repoRoot, '.mcp.json')),
+    antigravityGlobalConfig: fs.existsSync(path.join(home, '.gemini', 'config', 'mcp_config.json')),
+  };
+
+  let remote = {
+    configuredUrl: Boolean(cfg.baseUrl),
+    configuredToken: Boolean(cfg.token),
+    reachable: false,
+    authenticated: false,
+    error: null,
+  };
+
+  if (cfg.baseUrl) {
+    try {
+      const res = await fetch(`${cfg.baseUrl}/api/mcp`, { signal: AbortSignal.timeout(8000) });
+      remote.reachable = res.ok;
+      if (res.ok) {
+        const meta = await res.json().catch(() => null);
+        remote.server = meta?.name || null;
+        remote.protocolVersions = meta?.protocolVersions || [];
+      } else {
+        remote.error = `GET /api/mcp returned HTTP ${res.status}`;
+      }
+    } catch (err) {
+      remote.error = err instanceof Error ? err.message : String(err);
+    }
+
+    if (remote.reachable && cfg.token) {
+      try {
+        const raw = await invokeTool(cfg, 'workspace_status');
+        const parsed = JSON.parse(raw);
+        remote.authenticated = true;
+        remote.workspace = parsed?.workspace?.name || parsed?.workspace?.id || null;
+      } catch (err) {
+        remote.authenticated = false;
+        remote.error = err instanceof Error ? err.message : String(err);
+      }
+    }
+  }
+
+  const report = {
+    ok: !strict || (remote.configuredUrl ? remote.reachable && (!cfg.token || remote.authenticated) : true),
+    nodeVersion: process.version,
+    platform: `${process.platform}-${process.arch}`,
+    cliPath: path.resolve(process.argv[1] || 'cli/agentbridge.mjs'),
+    repo: {
+      repoName: repo.repoName,
+      cwd: repo.cwd,
+      isGitRepo: repo.isGitRepo,
+      branch: repo.git?.branch || null,
+      dirtyCount: repo.git?.dirtyCount ?? 0,
+      detectedStack: repo.detectedStack,
+      instructionFiles: repo.instructionFiles,
+    },
+    agents: agents.agents,
+    installedAgentIds: agents.installedIds,
+    configFiles: skills,
+    remote,
+  };
+
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  if (strict && !report.ok) {
+    process.exitCode = 1;
+  }
+}
+
+function runInitCommand(cfg, args) {
+  const repoRoot = path.resolve(getFlagValue(args, '--cwd') || process.cwd());
+  const rawClient = String(getFlagValue(args, '--client') || 'all').trim().toLowerCase();
+  const allowedClients = new Set(['claude', 'codex', 'antigravity', 'cursor', 'all']);
+  if (!allowedClients.has(rawClient)) {
+    throw new Error('Invalid --client value. Use claude, codex, antigravity, cursor, or all.');
+  }
+  const force = args.includes('--force');
+  const dryRun = args.includes('--dry-run');
+  const writeGlobal = args.includes('--global');
+  const installSkill = args.includes('--install-skill');
+
+  const cliPath = path.resolve(process.argv[1] || 'cli/agentbridge.mjs');
+  const skillSrc = path.resolve(path.dirname(cliPath), '..', '.agents', 'skills', 'relayforge');
+  const serverUrl = cfg.baseUrl || '';
+
+  // Never write real tokens into repository configuration files.
+  const safeStdioEntry = {
+    command: 'node',
+    args: [cliPath, 'mcp-stdio'],
+    ...(serverUrl
+      ? {
+          env: {
+            RELAYFORGE_URL: serverUrl,
+            RELAYFORGE_TOKEN: '${RELAYFORGE_TOKEN}',
+          },
+        }
+      : {}),
+  };
+
+  const results = [];
+  const wants = (name) => rawClient === 'all' || rawClient === name;
+
+  if (wants('claude')) {
+    results.push(mergeJsonMcpFile(path.join(repoRoot, '.mcp.json'), safeStdioEntry, { force, dryRun }));
+  }
+  if (wants('cursor')) {
+    results.push(mergeJsonMcpFile(path.join(repoRoot, '.cursor', 'mcp.json'), safeStdioEntry, { force, dryRun }));
+  }
+  if (wants('codex')) {
+    results.push(mergeCodexTomlFile(path.join(repoRoot, '.codex', 'config.toml'), cliPath, serverUrl, { force, dryRun }));
+  }
+  if (wants('antigravity')) {
+    if (writeGlobal) {
+      const agyPath = path.join(os.homedir(), '.gemini', 'config', 'mcp_config.json');
+      results.push(mergeJsonMcpFile(agyPath, safeStdioEntry, { force, dryRun }));
+    } else {
+      results.push({
+        path: path.join(os.homedir(), '.gemini', 'config', 'mcp_config.json'),
+        action: 'hint',
+        reason: `Pass --global to update Antigravity config, or run: agy mcp add relayforge "node ${cliPath} mcp-stdio"`,
+      });
+    }
+  }
+
+  if (installSkill) {
+    if (!fs.existsSync(skillSrc)) {
+      results.push({ path: skillSrc, action: 'error', reason: 'Bundled skill directory not found.' });
+    } else {
+      for (const dest of [
+        path.join(os.homedir(), '.agents', 'skills', 'relayforge'),
+        path.join(os.homedir(), '.claude', 'skills', 'relayforge'),
+      ]) {
+        if (fs.existsSync(dest) && !force) {
+          results.push({ path: dest, action: 'skipped', reason: 'Skill already installed (pass --force to refresh).' });
+          continue;
+        }
+        if (!dryRun) {
+          fs.mkdirSync(path.dirname(dest), { recursive: true });
+          fs.cpSync(skillSrc, dest, { recursive: true, force: true });
+        }
+        results.push({ path: dest, action: dryRun ? 'would_copy' : 'copied', reason: null });
+      }
+    }
+  }
+
+  const hasError = results.some((r) => r.action === 'error');
+  process.stdout.write(
+    `${JSON.stringify({ ok: !hasError, repoRoot, client: rawClient, dryRun, results }, null, 2)}\n`
+  );
+  if (hasError) process.exitCode = 1;
+}
+
 async function main() {
   const rawArgs = process.argv.slice(2);
+  const outputJson = rawArgs.includes('--json');
   const cfg = readConfig(rawArgs);
   const args = stripGlobalFlags(rawArgs);
   const cmd = args[0];
@@ -1188,7 +1646,17 @@ async function main() {
   }
 
   if (cmd === 'setup') {
-    process.stdout.write(`${buildSetupGuide(cfg, args)}\n`);
+    process.stdout.write(`${buildSetupGuide(cfg, outputJson)}\n`);
+    return;
+  }
+
+  if (cmd === 'doctor') {
+    await runDoctorCommand(cfg, args);
+    return;
+  }
+
+  if (cmd === 'init') {
+    runInitCommand(cfg, args);
     return;
   }
 
@@ -1221,11 +1689,31 @@ async function main() {
       process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
       return;
     }
+    if (sub === 'diff') {
+      const staged = args.includes('--staged');
+      const statOnly = args.includes('--stat');
+      const ref = getFlagValue(args, '--ref');
+      const res = getLocalRepoDiff(repoRoot, { staged, statOnly, ref });
+      if (!res.ok) throw new Error(res.error);
+      process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+      return;
+    }
+    if (sub === 'log') {
+      const limit = getFlagValue(args, '--limit');
+      const res = getLocalRepoLog(repoRoot, { limit });
+      if (!res.ok) throw new Error(res.error);
+      process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+      return;
+    }
+    if (sub === 'instructions') {
+      process.stdout.write(`${JSON.stringify(getLocalRepoInstructions(repoRoot), null, 2)}\n`);
+      return;
+    }
     if (sub === 'agents') {
       process.stdout.write(`${JSON.stringify(detectLocalAgents(), null, 2)}\n`);
       return;
     }
-    throw new Error('Usage: repo <status|tree|read|search|agents> [--cwd <dir>]');
+    throw new Error('Usage: repo <status|tree|read|search|diff|log|instructions|agents> [--cwd <dir>]');
   }
 
   if (cmd === 'mcp-stdio') {
@@ -1235,8 +1723,8 @@ async function main() {
   }
 
   if (cmd === 'mcp' && sub === 'info') {
-    if (!cfg.baseUrl) throw new Error('Missing server URL. Set AGENTBRIDGE_URL or pass --url.');
-    const res = await fetch(`${cfg.baseUrl}/api/mcp`);
+    if (!cfg.baseUrl) throw new Error('Missing server URL. Set RELAYFORGE_URL or pass --url.');
+    const res = await fetch(`${cfg.baseUrl}/api/mcp`, { signal: AbortSignal.timeout(10_000) });
     const text = await res.text();
     process.stdout.write(`${text}\n`);
     return;
@@ -1339,12 +1827,34 @@ async function main() {
       process.stdout.write(`${JSON.stringify(body?.result ?? body, null, 2)}\n`);
       return;
     }
+    if (sub === 'resources') {
+      const { body } = await callMcpEndpoint(cfg, { jsonrpc: '2.0', id: 1, method: 'resources/list', params: {} });
+      process.stdout.write(`${JSON.stringify(body?.result ?? body, null, 2)}\n`);
+      return;
+    }
+    if (sub === 'read' && args[2]) {
+      const uri = args[2];
+      if (uri.startsWith('relayforge://repo/')) {
+        const localRes = readLocalRepoResource(process.cwd(), uri);
+        if (!localRes.ok) throw new Error(localRes.error);
+        process.stdout.write(`${JSON.stringify(localRes.contents, null, 2)}\n`);
+        return;
+      }
+      const { body } = await callMcpEndpoint(cfg, { jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri } });
+      process.stdout.write(`${JSON.stringify(body?.result ?? body, null, 2)}\n`);
+      return;
+    }
+    if (sub === 'prompts') {
+      const { body } = await callMcpEndpoint(cfg, { jsonrpc: '2.0', id: 1, method: 'prompts/list', params: {} });
+      process.stdout.write(`${JSON.stringify(body?.result ?? body, null, 2)}\n`);
+      return;
+    }
     if (sub === 'call' && args[2]) {
       const rawJson = args[3] ? JSON.parse(args[3]) : {};
       process.stdout.write(`${await invokeTool(cfg, args[2], rawJson)}\n`);
       return;
     }
-    throw new Error('Usage: mcp <info|tools|call>');
+    throw new Error('Usage: mcp <info|tools|resources|read|prompts|call>');
   }
 
   throw new Error(`Unknown command: ${cmd}. Run with --help for usage.`);

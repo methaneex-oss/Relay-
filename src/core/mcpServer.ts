@@ -318,16 +318,45 @@ export type ParsedMcpResourceUri =
   | { kind: 'project_file'; projectId: string; filePath: string }
   | { kind: 'invalid'; error: string };
 
+export interface McpPromptDefinition {
+  name: string;
+  description: string;
+  arguments: Array<{
+    name: string;
+    description: string;
+    required: boolean;
+  }>;
+}
+
+export const MCP_PROMPT_DEFINITIONS: readonly McpPromptDefinition[] = [
+  {
+    name: 'workspace_overview',
+    description: 'Inspect active RelayForge workspace status, projects, models, and pending approvals.',
+    arguments: [],
+  },
+  {
+    name: 'project_audit',
+    description: 'Inspect a RelayForge project, its active revision files, recent runs, and memory decisions.',
+    arguments: [
+      {
+        name: 'projectId',
+        description: 'Project ID in the active workspace.',
+        required: true,
+      },
+    ],
+  },
+] as const;
+
 export function parseProjectResourceUri(uri: string): ParsedMcpResourceUri {
   const clean = String(uri || '').trim();
-  if (clean === 'agentbridge://workspace/status') {
+  if (clean === 'relayforge://workspace/status' || clean === 'agentbridge://workspace/status') {
     return { kind: 'workspace_status' };
   }
-  if (clean === 'agentbridge://projects') {
+  if (clean === 'relayforge://projects' || clean === 'agentbridge://projects') {
     return { kind: 'projects' };
   }
 
-  const fileMatch = clean.match(/^agentbridge:\/\/projects\/([^/]+)\/files\/(.+)$/);
+  const fileMatch = clean.match(/^(?:relayforge|agentbridge):\/\/projects\/([^/]+)\/files\/(.+)$/);
   if (fileMatch) {
     const projectId = decodeURIComponent(fileMatch[1]).trim();
     const rawFile = decodeURIComponent(fileMatch[2]);
@@ -338,7 +367,7 @@ export function parseProjectResourceUri(uri: string): ParsedMcpResourceUri {
     return { kind: 'project_file', projectId, filePath: safe.normalizedRelative };
   }
 
-  const projectMatch = clean.match(/^agentbridge:\/\/projects\/([^/]+)$/);
+  const projectMatch = clean.match(/^(?:relayforge|agentbridge):\/\/projects\/([^/]+)$/);
   if (projectMatch) {
     const projectId = decodeURIComponent(projectMatch[1]).trim();
     if (!projectId || projectId.includes('..')) {
@@ -350,4 +379,10 @@ export function parseProjectResourceUri(uri: string): ParsedMcpResourceUri {
   return { kind: 'invalid', error: `Unsupported resource URI: ${clean}` };
 }
 
-export { buildCliUsageSnippet, buildMcpClientConfigSnippet } from './mcpClientConfig';
+export {
+  buildAgentMcpSnippets,
+  buildCliUsageSnippet,
+  buildMcpClientConfigSnippet,
+  type AgentMcpSnippetTab,
+  type AgentMcpSnippet,
+} from './mcpClientConfig';

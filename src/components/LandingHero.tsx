@@ -156,29 +156,43 @@ export function LandingHero({
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <PWAInstallButton compact />
 
-            <button
-              type="button"
-              onClick={() => navigateScreen('auth', 'login')}
-              className="hidden sm:inline-flex text-[13px] font-medium text-zinc-600 hover:text-[#0D0F12] px-2 py-1.5 transition-colors whitespace-nowrap shrink-0"
-            >
-              Sign in
-            </button>
+            {!(screen === 'auth' && authMode === 'login') && (
+              <button
+                type="button"
+                onClick={() => navigateScreen('auth', 'login')}
+                className="hidden sm:inline-flex text-[13px] font-medium text-zinc-600 hover:text-[#0D0F12] px-2 py-1.5 transition-colors whitespace-nowrap shrink-0"
+              >
+                Sign in
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => navigateScreen('auth', 'register')}
-              className="hidden sm:inline-flex items-center justify-center px-3.5 py-2 text-xs font-medium text-white bg-[#0D0F12] hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0"
-            >
-              Create workspace
-            </button>
+            {!(screen === 'auth' && authMode === 'register') && (
+              <button
+                type="button"
+                onClick={() => navigateScreen('auth', 'register')}
+                className="hidden sm:inline-flex items-center justify-center px-3.5 py-2 text-xs font-medium text-white bg-[#0D0F12] hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0"
+              >
+                Create workspace
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => navigateScreen('auth', 'login')}
-              className="sm:hidden text-xs font-medium text-[#0D0F12] px-2.5 py-2 transition-colors whitespace-nowrap shrink-0"
-            >
-              Sign in
-            </button>
+            {screen !== 'auth' ? (
+              <button
+                type="button"
+                onClick={() => navigateScreen('auth', 'login')}
+                className="sm:hidden text-xs font-medium text-[#0D0F12] px-2.5 py-2 transition-colors whitespace-nowrap shrink-0"
+              >
+                Sign in
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigateScreen('auth', authMode === 'login' ? 'register' : 'login')}
+                className="sm:hidden text-xs font-medium text-[#0D0F12] px-2.5 py-2 transition-colors whitespace-nowrap shrink-0"
+              >
+                {authMode === 'login' ? 'Create account' : 'Sign in'}
+              </button>
+            )}
 
             <button
               type="button"
@@ -285,6 +299,10 @@ export function LandingHero({
               appName={appName}
               tagline={tagline}
               initialMode={authMode}
+              onAuthModeChange={(nextMode) => {
+                setAuthMode(nextMode);
+                window.history.replaceState(null, '', formatPublicHashRoute('auth', nextMode));
+              }}
               onBack={() => navigateScreen('overview')}
               onAuthenticated={onAuthenticated}
             />

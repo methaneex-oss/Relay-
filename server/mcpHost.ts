@@ -1,6 +1,8 @@
 import {
   MCP_JSONRPC_ERROR,
+  MCP_PROMPT_DEFINITIONS,
   MCP_SUPPORTED_PROTOCOL_VERSIONS,
+  MCP_TOOL_DEFINITIONS,
   buildMcpJsonRpcError,
   buildMcpJsonRpcResult,
   findMcpToolDefinition,
@@ -602,10 +604,11 @@ export function handleInboundMcpPost(auth: McpAuthContext, rawBody: unknown): Mc
             capabilities: {
               tools: { listChanged: false },
               resources: { subscribe: false, listChanged: false },
+              prompts: { listChanged: false },
             },
             serverInfo: {
-              name: 'UniversalAgentBridge',
-              version: '1.0.0',
+              name: 'RelayForge',
+              version: '1.1.0',
             },
             instructions:
               'Query workspace status, projects, active revision files, runs, memory, teams, models, and approvals using your Personal Access Key permissions.',
@@ -665,19 +668,19 @@ export function handleInboundMcpPost(auth: McpAuthContext, rawBody: unknown): Mc
 
         const resources = [
           {
-            uri: 'agentbridge://workspace/status',
+            uri: 'relayforge://workspace/status',
             name: 'Workspace Status',
             description: 'Authenticated user, workspace counts, and System AI status.',
             mimeType: 'application/json',
           },
           {
-            uri: 'agentbridge://projects',
+            uri: 'relayforge://projects',
             name: 'Workspace Projects',
             description: 'List of projects in the active workspace.',
             mimeType: 'application/json',
           },
           ...projects.map((p) => ({
-            uri: `agentbridge://projects/${encodeURIComponent(p.id)}`,
+            uri: `relayforge://projects/${encodeURIComponent(p.id)}`,
             name: p.name,
             description: p.goal.slice(0, 160),
             mimeType: 'application/json',
@@ -741,6 +744,69 @@ export function handleInboundMcpPost(auth: McpAuthContext, rawBody: unknown): Mc
         };
       }
 
+      case 'prompts/list': {
+        return {
+          status: 200,
+          body: buildMcpJsonRpcResult(req.id, { prompts: [...MCP_PROMPT_DEFINITIONS] }),
+        };
+      }
+
+      case 'prompts/get': {
+        const promptName = String(req.params?.name || '').trim();
+        const promptArgs =
+          req.params?.arguments && typeof req.params.arguments === 'object' && !Array.isArray(req.params.arguments)
+            ? (req.params.arguments as Record<string, unknown>)
+            : {};
+
+        if (promptName === 'workspace_overview') {
+          return {
+            status: 200,
+            body: buildMcpJsonRpcResult(req.id, {
+              description: 'Inspect active RelayForge workspace status, projects, models, and pending approvals.',
+              messages: [
+                {
+                  role: 'user',
+                  content: {
+                    type: 'text',
+                    text: 'Call workspace_status, list_projects, list_models, and list_approvals (status: "pending") to give a concise operational snapshot of this RelayForge workspace.',
+                  },
+                },
+              ],
+            }),
+          };
+        }
+
+        if (promptName === 'project_audit') {
+          const projectId = String(promptArgs.projectId || '').trim();
+          if (!projectId) {
+            return {
+              status: 200,
+              body: buildMcpJsonRpcError(req.id, MCP_JSONRPC_ERROR.INVALID_PARAMS, 'projectId argument is required.'),
+            };
+          }
+          return {
+            status: 200,
+            body: buildMcpJsonRpcResult(req.id, {
+              description: 'Audit a RelayForge project, its files, runs, and decisions.',
+              messages: [
+                {
+                  role: 'user',
+                  content: {
+                    type: 'text',
+                    text: `Inspect RelayForge project "${projectId}" using get_project, list_runs (projectId: "${projectId}"), and list_memory (projectId: "${projectId}"). Summarize architecture, recent run outcomes, and open issues.`,
+                  },
+                },
+              ],
+            }),
+          };
+        }
+
+        return {
+          status: 200,
+          body: buildMcpJsonRpcError(req.id, MCP_JSONRPC_ERROR.INVALID_PARAMS, `Unknown prompt: ${promptName}`),
+        };
+      }
+
       default:
         return {
           status: 200,
@@ -761,12 +827,27 @@ export function handleInboundMcpPost(auth: McpAuthContext, rawBody: unknown): Mc
 
 export function getMcpDiscoveryMetadata() {
   return {
-    name: 'UniversalAgentBridge',
-    version: '1.0.0',
+    name: 'RelayForge',
+    version: '1.1.0',
     transport: 'streamable-http',
     endpoint: '/api/mcp',
+    llmsTxt: '/llms.txt',
     auth: 'Authorization: Bearer <session-token-or-rly_-access-key>',
     protocolVersions: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
-    methods: ['initialize', 'ping', 'tools/list', 'tools/call', 'resources/list', 'resources/read'],
+    methods: [
+      'initialize',
+      'ping',
+      'tools/list',
+      'tools/call',
+      'resources/list',
+      'resources/read',
+      'prompts/list',
+      'prompts/get',
+    ],
+    resourceSchemes: ['relayforge://', 'agentbridge://'],
+    supportedClients: ['claude-code', 'openai-codex', 'antigravity', 'gemini-cli', 'cursor', 'streamable-http'],
+    toolCount: MCP_TOOL_DEFINITIONS.length,
+    toolNames: MCP_TOOL_DEFINITIONS.map((t) => t.name),
+    promptNames: MCP_PROMPT_DEFINITIONS.map((p) => p.name),
   };
 }

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   MCP_JSONRPC_ERROR,
   MCP_LATEST_PROTOCOL_VERSION,
+  MCP_PROMPT_DEFINITIONS,
+  buildAgentMcpSnippets,
   buildCliUsageSnippet,
   buildMcpClientConfigSnippet,
   buildMcpJsonRpcError,
@@ -78,26 +80,38 @@ test('buildMcpJsonRpcResult, Error, and ToolResult follow JSON-RPC 2.0 and MCP s
   assert.equal(errTool.isError, true);
 });
 
-test('parseProjectResourceUri confines project file paths and rejects traversal', () => {
+test('parseProjectResourceUri supports relayforge:// and legacy agentbridge:// URIs and rejects traversal', () => {
+  assert.deepEqual(parseProjectResourceUri('relayforge://workspace/status'), { kind: 'workspace_status' });
   assert.deepEqual(parseProjectResourceUri('agentbridge://workspace/status'), { kind: 'workspace_status' });
+  assert.deepEqual(parseProjectResourceUri('relayforge://projects'), { kind: 'projects' });
   assert.deepEqual(parseProjectResourceUri('agentbridge://projects'), { kind: 'projects' });
-  assert.deepEqual(parseProjectResourceUri('agentbridge://projects/prj_123'), { kind: 'project', projectId: 'prj_123' });
+  assert.deepEqual(parseProjectResourceUri('relayforge://projects/prj_123'), { kind: 'project', projectId: 'prj_123' });
   assert.deepEqual(parseProjectResourceUri('agentbridge://projects/prj_123/files/src/index.ts'), {
     kind: 'project_file',
     projectId: 'prj_123',
     filePath: 'src/index.ts',
   });
-  assert.equal(parseProjectResourceUri('agentbridge://projects/prj_123/files/../../etc/passwd').kind, 'invalid');
-  assert.equal(parseProjectResourceUri('agentbridge://projects/prj_123/files/.git/config').kind, 'invalid');
+  assert.equal(parseProjectResourceUri('relayforge://projects/prj_123/files/../../etc/passwd').kind, 'invalid');
+  assert.equal(parseProjectResourceUri('relayforge://projects/prj_123/files/.git/config').kind, 'invalid');
   assert.equal(parseProjectResourceUri('https://example.com/nope').kind, 'invalid');
 });
 
-test('config and CLI snippets dynamically use caller origin with zero hardcoded hostnames', () => {
+test('config, agent snippets, prompts, and CLI snippets use caller origin with zero hardcoded hostnames', () => {
   const origin = 'https://relay.custom-domain.dev/';
   const parsed = JSON.parse(buildMcpClientConfigSnippet(origin));
-  assert.equal(parsed.mcpServers.agentbridge.env.AGENTBRIDGE_URL, 'https://relay.custom-domain.dev');
-  assert.equal(parsed.mcpServers.agentbridge_http.url, 'https://relay.custom-domain.dev/api/mcp');
+  assert.equal(parsed.mcpServers.relayforge.env.RELAYFORGE_URL, 'https://relay.custom-domain.dev');
+  assert.equal(parsed.mcpServers.relayforge.env.RELAYFORGE_TOKEN, '${RELAYFORGE_TOKEN}');
+  assert.equal(parsed.mcpServers.relayforge_http.url, 'https://relay.custom-domain.dev/api/mcp');
   const cli = buildCliUsageSnippet(origin);
-  assert.ok(cli.includes('AGENTBRIDGE_URL="https://relay.custom-domain.dev"'));
-  assert.ok(cli.includes('mcp-stdio'));
+  assert.ok(cli.includes('RELAYFORGE_URL="https://relay.custom-domain.dev"'));
+  assert.ok(cli.includes('doctor'));
+  assert.ok(cli.includes('init --client all --install-skill'));
+
+  const tabs = buildAgentMcpSnippets(origin);
+  assert.deepEqual(tabs.map((t) => t.id), ['claude', 'codex', 'antigravity', 'http', 'cli']);
+  assert.ok(tabs[0].code.includes('claude mcp add relayforge'));
+  assert.ok(tabs[1].code.includes('codex mcp add relayforge'));
+  assert.ok(tabs[2].code.includes('RELAYFORGE_URL'));
+  assert.ok(MCP_PROMPT_DEFINITIONS.some((p) => p.name === 'workspace_overview'));
+  assert.ok(MCP_PROMPT_DEFINITIONS.some((p) => p.name === 'project_audit'));
 });

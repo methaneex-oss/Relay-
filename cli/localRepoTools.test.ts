@@ -11,8 +11,12 @@ import { fileURLToPath } from 'node:url';
 import {
   buildRepoMemoryArgs,
   executeLocalRepoTool,
+  getLocalRepoDiff,
+  getLocalRepoInstructions,
+  getLocalRepoLog,
   getLocalRepoStatus,
   isSecretRelativePath,
+  isValidGitRef,
   listLocalRepoTree,
   readLocalRepoFile,
   resolveConfinedRepoPath,
@@ -27,6 +31,10 @@ interface JsonRpcResponse {
   result?: {
     protocolVersion?: string;
     tools?: Array<{ name: string }>;
+    resources?: Array<{ uri: string }>;
+    prompts?: Array<{ name: string }>;
+    contents?: Array<{ uri: string; text: string }>;
+    messages?: Array<{ role: string; content: { type: string; text: string } }>;
     content?: Array<{ type: string; text: string }>;
     isError?: boolean;
   };
@@ -263,6 +271,132 @@ test('mcp-stdio merges local current-repo tools with remote RelayForge /api/mcp 
     assert.ok(capturedCalls[0].arguments.content.includes('Keep API stateless'));
   } finally {
     server.close();
+    repo.cleanup();
+  }
+});
+
+test('localRepoTools diff, log, and instructions strip secrets and reject unsafe git refs', () => {
+  const repo = makeTempRepo();
+  try {
+    fs.writeFileSync(path.join(repo.dir, 'AGENTS.md'), '# Sample rules\nAlways keep changes small.\n');
+    fs.writeFileSync(path.join(repo.dir, 'src', 'app.ts'), 'export const greeting = "hello agents";\n');
+    // Stage a tracked .env change to confirm diff strips secret sections
+    spawnSync('git', ['add', '-f', '.env'], { cwd: repo.dir, stdio: 'ignore' });
+    spawnSync('git', ['commit', '-m', 'track env fixture'], { cwd: repo.dir, stdio: 'ignore' });
+    fs.writeFileSync(path.join(repo.dir, '.env'), 'SECRET_KEY=leaked-new-secret\n');
+
+    assert.equal(isValidGitRef('HEAD~1'), true);
+    assert.equal(isValidGitRef('main...HEAD'), true);
+    assert.equal(isValidGitRef('--output=/tmp/evil'), false);
+    assert.equal(isValidGitRef('HEAD; rm -rf /'), false);
+
+    const diffBad = getLocalRepoDiff(repo.dir, { ref: '--stat' });
+    assert.equal(diffBad.ok, false);
+
+    const diff = getLocalRepoDiff(repo.dir, {});
+    assert.equal(diff.ok, true);
+    if (diff.ok) {
+      const diffText = diff.diff ?? '';
+      const redacted = diff.redactedFiles ?? [];
+      assert.ok(diffText.includes('hello agents'));
+      assert.ok(!diffText.includes('leaked-new-secret'));
+      assert.ok(redacted.includes('.env'));
+    }
+
+    const log = getLocalRepoLog(repo.dir, { limit: 5 });
+    assert.equal(log.ok, true);
+    if (log.ok) {
+      assert.equal(log.count, 2);
+      assert.equal(log.commits[0].subject, 'track env fixture');
+    }
+
+    const instr = getLocalRepoInstructions(repo.dir);
+    assert.equal(instr.ok, true);
+    assert.equal(instr.count, 1);
+    assert.equal(instr.files[0].path, 'AGENTS.md');
+    assert.ok(instr.files[0].content.includes('Always keep changes small.'));
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test('mcp-stdio exposes local resources and prompts offline', async () => {
+  const repo = makeTempRepo();
+  try {
+    fs.writeFileSync(path.join(repo.dir, 'CLAUDE.md'), 'Use TypeScript strict mode.\n');
+    const child = spawn(process.execPath, [CLI_PATH, 'mcp-stdio', '--cwd', repo.dir], {
+      env: { PATH: process.env.PATH || '' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const res = await sendJsonRpcSequence(child, [
+      { jsonrpc: '2.0', id: 1, method: 'resources/list' },
+      { jsonrpc: '2.0', id: 2, method: 'resources/read', params: { uri: 'relayforge://repo/instructions' } },
+      { jsonrpc: '2.0', id: 3, method: 'prompts/list' },
+      { jsonrpc: '2.0', id: 4, method: 'prompts/get', params: { name: 'relayforge_ground_repo', arguments: { task: 'add tests' } } },
+    ]);
+
+    assert.ok((res[0].result?.resources ?? []).some((r) => r.uri === 'relayforge://repo/status'));
+    assert.ok((res[1].result?.contents?.[0]?.text ?? '').includes('Use TypeScript strict mode.'));
+    assert.ok((res[2].result?.prompts ?? []).some((p) => p.name === 'relayforge_ground_repo'));
+    assert.ok((res[3].result?.messages?.[0]?.content?.text ?? '').includes('add tests'));
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test('init merges configs safely without writing secrets and doctor reports repo health', () => {
+  const repo = makeTempRepo();
+  try {
+    // Seed existing .mcp.json to verify init preserves other servers
+    fs.writeFileSync(
+      path.join(repo.dir, '.mcp.json'),
+      JSON.stringify({ mcpServers: { existing_tool: { command: 'echo', args: ['hi'] } } }, null, 2)
+    );
+
+    const initRes = spawnSync(
+      process.execPath,
+      [CLI_PATH, 'init', '--cwd', repo.dir, '--client', 'all', '--url', 'https://relay.example.dev', '--token', 'rly_SHOULD_NOT_BE_WRITTEN'],
+      { encoding: 'utf8', shell: false }
+    );
+    assert.equal(initRes.status, 0);
+
+    const mcpJsonRaw = fs.readFileSync(path.join(repo.dir, '.mcp.json'), 'utf8');
+    assert.ok(!mcpJsonRaw.includes('rly_SHOULD_NOT_BE_WRITTEN'));
+    const mcpJson = JSON.parse(mcpJsonRaw) as {
+      mcpServers: { existing_tool: unknown; relayforge: { env: { RELAYFORGE_TOKEN: string; RELAYFORGE_URL: string } } };
+    };
+    assert.ok(mcpJson.mcpServers.existing_tool);
+    assert.equal(mcpJson.mcpServers.relayforge.env.RELAYFORGE_URL, 'https://relay.example.dev');
+    assert.equal(mcpJson.mcpServers.relayforge.env.RELAYFORGE_TOKEN, '${RELAYFORGE_TOKEN}');
+
+    const codexToml = fs.readFileSync(path.join(repo.dir, '.codex', 'config.toml'), 'utf8');
+    assert.ok(codexToml.includes('[mcp_servers.relayforge]'));
+    assert.ok(!codexToml.includes('rly_SHOULD_NOT_BE_WRITTEN'));
+
+    // Re-running without --force skips existing entries cleanly
+    const secondRun = spawnSync(process.execPath, [CLI_PATH, 'init', '--cwd', repo.dir, '--client', 'claude'], {
+      encoding: 'utf8',
+      shell: false,
+    });
+    const secondParsed = JSON.parse(secondRun.stdout) as { results: Array<{ action: string }> };
+    assert.equal(secondParsed.results[0].action, 'skipped');
+
+    const doctorRes = spawnSync(process.execPath, [CLI_PATH, 'doctor', '--cwd', repo.dir], {
+      encoding: 'utf8',
+      shell: false,
+    });
+    assert.equal(doctorRes.status, 0);
+    const report = JSON.parse(doctorRes.stdout) as {
+      repo: { branch: string };
+      configFiles: { mcpJsonRepo: boolean; codexConfigRepo: boolean };
+      agents: Array<{ id: string }>;
+    };
+    assert.equal(report.repo.branch, 'main');
+    assert.equal(report.configFiles.mcpJsonRepo, true);
+    assert.equal(report.configFiles.codexConfigRepo, true);
+    assert.ok(report.agents.some((a) => a.id === 'antigravity'));
+    assert.ok(report.agents.some((a) => a.id === 'cursor'));
+  } finally {
     repo.cleanup();
   }
 });

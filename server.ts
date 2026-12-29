@@ -2846,6 +2846,52 @@ async function bootstrapServer() {
     res.json({ telemetry: getModelTelemetrySummary(req.auth!.workspaceId) });
   });
 
+  // Agent-friendly discovery document (dynamic origin, zero hardcoded hosts)
+  app.get('/llms.txt', (req, res) => {
+    const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const proto = rawProto === 'http' || rawProto === 'https' ? rawProto : 'https';
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const safeHost = /^[A-Za-z0-9._:-]+$/.test(rawHost) ? rawHost : '';
+    const origin = safeHost ? `${proto}://${safeHost}` : '';
+    const endpoint = origin ? `${origin}/api/mcp` : '/api/mcp';
+    const body = [
+      '# RelayForge',
+      '',
+      '> Multi-model software engineering workspace with an MCP server (Streamable HTTP & stdio), zero-dependency CLI, and Agent Skill compatible with Claude Code, OpenAI Codex CLI, Google Antigravity, Gemini CLI, and Cursor.',
+      '',
+      '## MCP Server (Streamable HTTP)',
+      `- Discovery metadata: GET ${origin ? `${origin}/api/mcp` : '/api/mcp'}`,
+      `- JSON-RPC 2.0 endpoint: POST ${endpoint}`,
+      '- Auth header: Authorization: Bearer <rly_PERSONAL_ACCESS_KEY>',
+      '- Supported protocol versions: 2025-03-26, 2024-11-05',
+      '- Resource URI schemes: relayforge:// (legacy alias: agentbridge://)',
+      '- Supported methods: initialize, ping, tools/list, tools/call, resources/list, resources/read, prompts/list, prompts/get',
+      '',
+      '## Local CLI & stdio MCP Server (zero dependencies)',
+      '- CLI entry point: `node cli/agentbridge.mjs`',
+      '- Offline current-repo tools (no token required): `relayforge_repo_status`, `relayforge_repo_tree`, `relayforge_repo_read`, `relayforge_repo_search`, `relayforge_repo_diff`, `relayforge_repo_log`, `relayforge_repo_instructions`, `relayforge_local_agents`',
+      '- Offline current-repo resources: `relayforge://repo/status`, `relayforge://repo/instructions`',
+      '- Offline current-repo prompts: `relayforge_ground_repo`, `relayforge_review_changes`, `relayforge_handoff_summary`',
+      '- Diagnostics: `node cli/agentbridge.mjs doctor`',
+      '- Automated safe config generator (no secrets written): `node cli/agentbridge.mjs init --client all --install-skill`',
+      `- Setup snippet output: \`node cli/agentbridge.mjs setup${origin ? ` --url "${origin}"` : ''}\``,
+      '',
+      '## Connect Coding Agents',
+      `- Claude Code: \`claude mcp add relayforge${origin ? ` -e RELAYFORGE_URL="${origin}"` : ''} -e RELAYFORGE_TOKEN="rly_YOUR_KEY" -- node <path>/cli/agentbridge.mjs mcp-stdio\``,
+      `- OpenAI Codex CLI: \`codex mcp add relayforge${origin ? ` --env RELAYFORGE_URL="${origin}"` : ''} --env RELAYFORGE_TOKEN="rly_YOUR_KEY" -- node <path>/cli/agentbridge.mjs mcp-stdio\``,
+      '- Google Antigravity: `agy mcp add relayforge "node <path>/cli/agentbridge.mjs mcp-stdio"` (or `~/.gemini/config/mcp_config.json`)',
+      '- Cursor: `.cursor/mcp.json` via `node cli/agentbridge.mjs init --client cursor`',
+      '',
+      '## Environment Variables',
+      '- `RELAYFORGE_URL` (alias: `AGENTBRIDGE_URL`)',
+      '- `RELAYFORGE_TOKEN` (alias: `AGENTBRIDGE_TOKEN`)',
+      '- `RELAYFORGE_WORKSPACE` (optional, alias: `AGENTBRIDGE_WORKSPACE`)',
+      '',
+    ].join('\n');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(body);
+  });
+
   // Inbound MCP Server endpoint (Streamable HTTP JSON-RPC 2.0)
   app.get('/api/mcp', (_req, res) => {
     res.json(getMcpDiscoveryMetadata());

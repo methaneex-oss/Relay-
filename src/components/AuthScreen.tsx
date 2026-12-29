@@ -2,11 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   Eye,
   EyeOff,
-  Layers,
   ArrowLeft,
-  ArrowRight,
   MailCheck,
-  KeyRound,
   ExternalLink,
   Copy,
   Check,
@@ -47,9 +44,55 @@ interface AuthScreenProps {
   appName: string;
   tagline: string;
   initialMode?: 'login' | 'register';
+  onAuthModeChange?: (mode: 'login' | 'register') => void;
   onBack?: () => void;
   onAuthenticated: (user: AuthUser) => void;
 }
+
+function GoogleLogo() {
+  return (
+    <svg
+      className="w-[18px] h-[18px] shrink-0"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        fill="#4285F4"
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+      />
+    </svg>
+  );
+}
+
+function GitHubLogo() {
+  return (
+    <svg
+      className="w-[18px] h-[18px] shrink-0"
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+    </svg>
+  );
+}
+
+const INPUT_CLASS =
+  'w-full h-11 px-3 text-sm bg-white border border-zinc-300 rounded-md text-[#0D0F12] placeholder:text-zinc-400 focus:outline-none focus:border-[#0D0F12] focus:ring-1 focus:ring-[#0D0F12]/15 transition-colors';
 
 export function AuthScreen({
   hasUsers,
@@ -62,6 +105,7 @@ export function AuthScreen({
   appName,
   tagline,
   initialMode,
+  onAuthModeChange,
   onBack,
   onAuthenticated,
 }: AuthScreenProps) {
@@ -175,6 +219,19 @@ export function AuthScreen({
     void navigator.clipboard?.writeText(val);
     setCopiedKeyId(id);
     window.setTimeout(() => setCopiedKeyId((cur) => (cur === id ? null : cur)), 1800);
+  }
+
+  function switchMode(nextMode: 'login' | 'email_code' | 'access_key' | 'register' | 'reset') {
+    setMode(nextMode);
+    if (nextMode === 'register') onAuthModeChange?.('register');
+    if (nextMode === 'login' || nextMode === 'email_code' || nextMode === 'access_key') {
+      onAuthModeChange?.('login');
+    }
+    if (nextMode === 'email_code') setEmailCodeStep('request');
+    if (nextMode === 'reset') setResetStep('request');
+    setOauthSetupHint(null);
+    setError(null);
+    setNotice(null);
   }
 
   async function handleOAuthSignIn(provider: 'google' | 'github') {
@@ -332,165 +389,104 @@ export function AuthScreen({
     }
   }
 
+  const googleNeedsSetup = !authProviders.google && !isFirebaseClientReady;
+  const githubNeedsSetup = !authProviders.github;
+  const showOAuth = mode === 'login' || mode === 'register';
+  const showSignInTabs = mode === 'login' || mode === 'email_code' || mode === 'access_key';
+
+  const heading =
+    mode === 'register'
+      ? 'Create your workspace'
+      : mode === 'email_code'
+      ? 'Sign in with email code'
+      : mode === 'access_key'
+      ? 'Sign in with Access Key'
+      : mode === 'reset'
+      ? 'Reset password'
+      : `Sign in to ${appName}`;
+
+  const subtitle =
+    mode === 'register' && !hasUsers
+      ? 'First-time setup — create your owner workspace account.'
+      : mode === 'register'
+      ? 'Start a new workspace with isolated sandboxes and diffs.'
+      : mode === 'email_code'
+      ? 'We will send a one-time 8-character code to your email.'
+      : mode === 'access_key'
+      ? 'Authenticate directly using a Personal Access Key.'
+      : mode === 'reset'
+      ? 'Enter your email to receive a password reset code.'
+      : tagline || 'Continue with your account to open your workspace.';
+
   return (
-    <div className="w-full max-w-lg mx-auto">
+    <div className="w-full max-w-[420px] mx-auto">
       {onBack && (
         <button
           type="button"
           onClick={onBack}
-          className="mb-4 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors"
+          className="mb-5 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-[#0D0F12] transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Back to overview</span>
         </button>
       )}
-      <div className="w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm text-slate-900">
-        <div className="flex items-center gap-3 mb-5">
-          <div className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-slate-950 text-white shrink-0">
-            <Layers className="w-4 h-4" aria-hidden="true" />
-          </div>
-          <div>
-            <h1 className="text-xl font-semibold text-slate-900 tracking-tight">
-              {mode === 'register'
-                ? 'Create your workspace'
-                : mode === 'email_code'
-                ? 'Sign in with a 1-time email code'
-                : mode === 'access_key'
-                ? 'Sign in with Personal Access Key'
-                : mode === 'reset'
-                ? 'Reset password'
-                : `Sign in to ${appName}`}
-            </h1>
-            <p className="text-xs text-slate-600">
-              {mode === 'register' && !hasUsers
-                ? 'First-time setup — create your owner workspace account.'
-                : tagline || 'Sign in with password, 1-time email code, or Personal Access Key.'}
-            </p>
-          </div>
-        </div>
 
-        {/* Auth Tabs */}
-        <div
-          className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-slate-100 border border-slate-200 rounded-lg mb-5"
-          role="tablist"
-          aria-label="Authentication method"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'login' || mode === 'reset'}
-            onClick={() => {
-              setMode('login');
-              setError(null);
-              setNotice(null);
-            }}
-            className={`py-2 px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-              mode === 'login' || mode === 'reset'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+      <div className="w-full bg-white border border-zinc-200 rounded-md p-6 sm:p-8 text-[#0D0F12]">
+        <div className="mb-6">
+          <h1
+            className="text-[22px] font-semibold tracking-[-0.025em] text-[#0D0F12] leading-tight"
+            style={{ fontFamily: 'var(--font-display)' }}
           >
-            Sign in
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'email_code'}
-            onClick={() => {
-              setMode('email_code');
-              setEmailCodeStep('request');
-              setError(null);
-              setNotice(null);
-            }}
-            className={`py-2 px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-              mode === 'email_code'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Email Code
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'access_key'}
-            onClick={() => {
-              setMode('access_key');
-              setError(null);
-              setNotice(null);
-            }}
-            className={`py-2 px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap inline-flex items-center justify-center gap-1 ${
-              mode === 'access_key'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Access Key</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'register'}
-            onClick={() => {
-              setMode('register');
-              setError(null);
-              setNotice(null);
-            }}
-            className={`py-2 px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-              mode === 'register'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Create account
-          </button>
+            {heading}
+          </h1>
+          <p className="mt-1.5 text-[13px] text-zinc-500 leading-relaxed">
+            {subtitle}
+          </p>
         </div>
 
         {/* 1-Click OAuth Providers (Sign in & Create account) */}
-        {(mode === 'login' || mode === 'register') && (
-          <div className="space-y-2.5 mb-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                disabled={loading || Boolean(pendingOAuth)}
-                onClick={() => void handleOAuthSignIn('google')}
-                className="inline-flex items-center justify-center gap-2 min-h-[42px] py-2.5 px-3 text-xs font-medium bg-slate-50 text-slate-900 border border-slate-200 hover:bg-slate-200 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
-              >
-                <span className="w-5 h-5 rounded-md bg-white border border-slate-200 flex items-center justify-center text-[11px] font-bold text-slate-900" aria-hidden="true">
-                  G
-                </span>
-                <span>Continue with Google</span>
-                {!authProviders.google && <span className="text-[11px] text-slate-500">(Setup)</span>}
-              </button>
-              <button
-                type="button"
-                disabled={loading || Boolean(pendingOAuth)}
-                onClick={() => void handleOAuthSignIn('github')}
-                className="inline-flex items-center justify-center gap-2 min-h-[42px] py-2.5 px-3 text-xs font-medium bg-slate-50 text-slate-900 border border-slate-200 hover:bg-slate-200 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
-              >
-                <span className="w-5 h-5 rounded-md bg-white border border-slate-200 flex items-center justify-center text-[11px] font-bold text-slate-900" aria-hidden="true">
-                  GH
-                </span>
-                <span>Continue with GitHub</span>
-                {!authProviders.github && <span className="text-[11px] text-slate-500">(Setup)</span>}
-              </button>
-            </div>
+        {showOAuth && (
+          <div className="space-y-2.5 mb-6">
+            <button
+              type="button"
+              disabled={loading || Boolean(pendingOAuth)}
+              onClick={() => void handleOAuthSignIn('google')}
+              className="w-full h-11 inline-flex items-center justify-center gap-2.5 px-4 text-[13px] font-medium bg-white text-[#0D0F12] border border-zinc-300 hover:bg-zinc-50 hover:border-zinc-400 disabled:opacity-50 rounded-md transition-colors"
+            >
+              <GoogleLogo />
+              <span>Continue with Google</span>
+              {googleNeedsSetup && (
+                <span className="text-[11px] font-normal text-zinc-400">(Setup)</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={loading || Boolean(pendingOAuth)}
+              onClick={() => void handleOAuthSignIn('github')}
+              className="w-full h-11 inline-flex items-center justify-center gap-2.5 px-4 text-[13px] font-medium bg-white text-[#0D0F12] border border-zinc-300 hover:bg-zinc-50 hover:border-zinc-400 disabled:opacity-50 rounded-md transition-colors"
+            >
+              <GitHubLogo />
+              <span>Continue with GitHub</span>
+              {githubNeedsSetup && (
+                <span className="text-[11px] font-normal text-zinc-400">(Setup)</span>
+              )}
+            </button>
 
             {pendingOAuth && (
-              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-2">
-                <div className="font-semibold text-slate-900">
-                  Waiting for {pendingOAuth.provider === 'google' ? 'Google' : 'GitHub'} sign-in in a new tab...
+              <div className="mt-3 p-3.5 rounded-md bg-zinc-50 border border-zinc-200 text-xs space-y-2">
+                <div className="font-medium text-[#0D0F12]">
+                  Waiting for {pendingOAuth.provider === 'google' ? 'Google' : 'GitHub'} sign-in...
                 </div>
-                <p className="text-[11px] text-slate-600 leading-relaxed">
-                  Complete authorization in the opened tab, then switch back here if it doesn&apos;t return automatically. If your browser blocked opening the tab, tap below:
+                <p className="text-[11px] text-zinc-600 leading-relaxed">
+                  Complete authorization in the opened tab, then switch back here if it does not return automatically.
                 </p>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
                   <a
                     href={pendingOAuth.url}
                     target="_blank"
                     rel="opener"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-blue-600 hover:bg-blue-700 shadow-xs rounded-md"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-white bg-[#0D0F12] hover:bg-zinc-800 rounded-md transition-colors"
                   >
                     <span>Open {pendingOAuth.provider === 'google' ? 'Google' : 'GitHub'} sign-in</span>
                     <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -501,7 +497,7 @@ export function AuthScreen({
                       setPendingOAuth(null);
                       setLoading(false);
                     }}
-                    className="px-2.5 py-1.5 text-[11px] border border-slate-200 text-slate-600 bg-white rounded-md hover:bg-slate-100 hover:text-slate-900"
+                    className="px-2.5 py-1.5 text-[11px] font-medium border border-zinc-300 text-zinc-700 bg-white rounded-md hover:bg-zinc-50 transition-colors"
                   >
                     Cancel
                   </button>
@@ -510,22 +506,22 @@ export function AuthScreen({
             )}
 
             {oauthSetupHint && (
-              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] space-y-2">
-                <div className="font-semibold text-slate-900">
-                  Enable {oauthSetupHint === 'google' ? 'Google' : 'GitHub'} 1-click sign-in
+              <div className="mt-3 p-3.5 rounded-md bg-zinc-50 border border-zinc-200 text-[11px] space-y-2">
+                <div className="font-medium text-[#0D0F12]">
+                  Enable {oauthSetupHint === 'google' ? 'Google' : 'GitHub'} sign-in
                 </div>
-                <p className="text-slate-600">
+                <p className="text-zinc-600 leading-relaxed">
                   Add these host environment variables and register the callback URL in your{' '}
                   {oauthSetupHint === 'google' ? 'Google Cloud OAuth' : 'GitHub OAuth App'} settings:
                 </p>
-                <div className="font-mono text-slate-900">
+                <div className="font-mono text-[10px] text-[#0D0F12]">
                   {oauthSetupHint === 'google'
                     ? 'GOOGLE_OAUTH_CLIENT_ID & GOOGLE_OAUTH_CLIENT_SECRET'
                     : 'GITHUB_OAUTH_CLIENT_ID & GITHUB_OAUTH_CLIENT_SECRET'}
                 </div>
                 {oauthCallbacks && (
-                  <div className="flex items-center justify-between gap-2 p-2 bg-white border border-slate-200 rounded">
-                    <code className="font-mono text-[11px] break-all text-slate-700">
+                  <div className="flex items-center justify-between gap-2 p-2 bg-white border border-zinc-200 rounded-md">
+                    <code className="font-mono text-[10px] break-all text-zinc-700">
                       {oauthSetupHint === 'google' ? oauthCallbacks.google : oauthCallbacks.github}
                     </code>
                     <button
@@ -536,7 +532,7 @@ export function AuthScreen({
                           oauthSetupHint === 'google' ? oauthCallbacks.google : oauthCallbacks.github
                         )
                       }
-                      className="px-2.5 py-1.5 text-[11px] font-medium border border-slate-200 text-slate-900 rounded-md hover:bg-slate-100 shrink-0"
+                      className="px-2 py-1 text-[11px] font-medium border border-zinc-300 text-[#0D0F12] rounded-md hover:bg-zinc-50 shrink-0"
                     >
                       {copiedKeyId === `cb_${oauthSetupHint}` ? 'Copied' : 'Copy'}
                     </button>
@@ -545,41 +541,83 @@ export function AuthScreen({
               </div>
             )}
 
-            <div className="relative flex items-center py-1">
-              <div className="flex-grow border-t border-slate-200" />
-              <span className="px-2.5 text-[11px] text-slate-500">or use email</span>
-              <div className="flex-grow border-t border-slate-200" />
+            <div className="relative flex items-center pt-3">
+              <div className="flex-grow border-t border-zinc-200" />
+              <span className="px-3 text-[11px] font-medium uppercase tracking-[0.06em] text-zinc-400">
+                or
+              </span>
+              <div className="flex-grow border-t border-zinc-200" />
             </div>
           </div>
         )}
 
+        {/* Single-row hairline sign-in method tabs */}
+        {showSignInTabs && (
+          <div
+            className="flex items-center gap-5 border-b border-zinc-200 mb-5 overflow-x-auto"
+            role="tablist"
+            aria-label="Sign-in method"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
+              onClick={() => switchMode('login')}
+              className={`pb-2.5 text-xs whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors ${
+                mode === 'login'
+                  ? 'border-[#0D0F12] text-[#0D0F12] font-medium'
+                  : 'border-transparent text-zinc-500 hover:text-[#0D0F12]'
+              }`}
+            >
+              Password
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'email_code'}
+              onClick={() => switchMode('email_code')}
+              className={`pb-2.5 text-xs whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors ${
+                mode === 'email_code'
+                  ? 'border-[#0D0F12] text-[#0D0F12] font-medium'
+                  : 'border-transparent text-zinc-500 hover:text-[#0D0F12]'
+              }`}
+            >
+              Email Code
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'access_key'}
+              onClick={() => switchMode('access_key')}
+              className={`pb-2.5 text-xs whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors ${
+                mode === 'access_key'
+                  ? 'border-[#0D0F12] text-[#0D0F12] font-medium'
+                  : 'border-transparent text-zinc-500 hover:text-[#0D0F12]'
+              }`}
+            >
+              Access Key
+            </button>
+          </div>
+        )}
+
         {mode === 'register' && inviteRequired && !workspaceInviteToken && (
-          <div className="mb-4 p-3 text-xs bg-amber-50 border border-amber-200 text-amber-950 rounded-lg space-y-2">
+          <div className="mb-5 p-3 text-xs bg-amber-50/70 border border-amber-200 text-amber-950 rounded-md space-y-2.5">
             <p className="leading-relaxed">
               This host already has a workspace account and requires an invite code for new registrations. If this is your workspace, sign in instead.
             </p>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError(null);
-                  setNotice(null);
-                }}
-                className="px-2.5 py-1 text-[11px] font-medium bg-slate-950 text-white rounded-md"
+                onClick={() => switchMode('login')}
+                className="px-2.5 py-1.5 text-[11px] font-medium bg-[#0D0F12] text-white rounded-md hover:bg-zinc-800 transition-colors"
               >
                 Switch to Sign in
               </button>
               {emailConfigured && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setMode('email_code');
-                    setEmailCodeStep('request');
-                    setError(null);
-                    setNotice(null);
-                  }}
-                  className="px-2.5 py-1 text-[11px] font-medium border border-amber-400 rounded-md hover:bg-amber-100"
+                  onClick={() => switchMode('email_code')}
+                  className="px-2.5 py-1.5 text-[11px] font-medium border border-amber-300 bg-white text-amber-950 rounded-md hover:bg-amber-50 transition-colors"
                 >
                   Sign in via Email Code
                 </button>
@@ -589,8 +627,8 @@ export function AuthScreen({
         )}
 
         {workspaceInviteToken && mode === 'register' && (
-          <div className="mb-4 p-3 text-xs bg-slate-100 border border-slate-200 text-slate-900 rounded-lg flex items-start gap-2">
-            <MailCheck className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="mb-5 p-3 text-xs bg-zinc-50 border border-zinc-200 text-[#0D0F12] rounded-md flex items-start gap-2">
+            <MailCheck className="w-4 h-4 shrink-0 mt-0.5 text-zinc-600" aria-hidden="true" />
             <span>Workspace email invitation active. Register with the invited email address to join directly.</span>
           </div>
         )}
@@ -598,7 +636,7 @@ export function AuthScreen({
         <form onSubmit={handleSubmit} className="space-y-4">
           {mode === 'access_key' ? (
             <div>
-              <label htmlFor="auth-access-key" className="block text-xs font-medium text-slate-700 mb-1.5">
+              <label htmlFor="auth-access-key" className="block text-xs font-medium text-zinc-700 mb-1.5">
                 Personal Access Key
               </label>
               <input
@@ -610,9 +648,9 @@ export function AuthScreen({
                 value={accessKeyInput}
                 onChange={(e) => setAccessKeyInput(e.target.value)}
                 placeholder="rly_..."
-                className="w-full px-3 py-2.5 text-sm font-mono bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-blue-500"
+                className={`${INPUT_CLASS} font-mono`}
               />
-              <p className="mt-1.5 text-[11px] text-slate-500">
+              <p className="mt-1.5 text-[11px] text-zinc-500 leading-relaxed">
                 Generated when you created your account or rotated inside Settings. Works without a password.
               </p>
             </div>
@@ -622,7 +660,7 @@ export function AuthScreen({
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label htmlFor="auth-name" className="block text-xs font-medium text-slate-700 mb-1.5">
+                      <label htmlFor="auth-name" className="block text-xs font-medium text-zinc-700 mb-1.5">
                         Your name
                       </label>
                       <input
@@ -633,12 +671,12 @@ export function AuthScreen({
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         placeholder="Alex Rivera"
-                        className="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-blue-500"
+                        className={INPUT_CLASS}
                       />
                     </div>
                     {!workspaceInviteToken && (
                       <div>
-                        <label htmlFor="auth-ws" className="block text-xs font-medium text-slate-700 mb-1.5">
+                        <label htmlFor="auth-ws" className="block text-xs font-medium text-zinc-700 mb-1.5">
                           Workspace name
                         </label>
                         <input
@@ -649,15 +687,15 @@ export function AuthScreen({
                           value={workspaceName}
                           onChange={(e) => setWorkspaceName(e.target.value)}
                           placeholder="Personal Workspace"
-                          className="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-blue-500"
+                          className={INPUT_CLASS}
                         />
                       </div>
                     )}
                   </div>
 
                   <div>
-                    <div className="block text-xs font-medium text-slate-700 mb-1.5">
-                      Choose your workspace experience
+                    <div className="block text-xs font-medium text-zinc-700 mb-1.5">
+                      Workspace experience
                     </div>
                     <div
                       className="space-y-2"
@@ -688,21 +726,33 @@ export function AuthScreen({
                             role="radio"
                             aria-checked={selected}
                             onClick={() => setSelectedExperienceMode(modeId)}
-                            className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors ${
+                            className={`w-full text-left px-3 py-2.5 rounded-md border transition-colors flex items-start gap-2.5 ${
                               selected
-                                ? 'bg-blue-50/70 border-blue-600 text-slate-900 shadow-2xs'
-                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                                ? 'bg-zinc-50 border-[#0D0F12] text-[#0D0F12]'
+                                : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-300'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold">{title}</span>
-                              {profile?.badgeText && (
-                                <span className="text-[10px] font-medium text-slate-500">{profile.badgeText}</span>
-                              )}
-                            </div>
-                            <div className="text-[11px] text-slate-600 leading-snug mt-0.5">
-                              {desc}
-                            </div>
+                            <span
+                              className={`mt-0.5 w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center ${
+                                selected ? 'border-[#0D0F12]' : 'border-zinc-300'
+                              }`}
+                              aria-hidden="true"
+                            >
+                              {selected && <span className="w-1.5 h-1.5 rounded-full bg-[#0D0F12]" />}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-medium text-[#0D0F12]">{title}</span>
+                                {profile?.badgeText && (
+                                  <span className="text-[10px] font-medium text-zinc-500 shrink-0">
+                                    {profile.badgeText}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="block text-[11px] text-zinc-500 leading-snug mt-0.5">
+                                {desc}
+                              </span>
+                            </span>
                           </button>
                         );
                       })}
@@ -711,7 +761,7 @@ export function AuthScreen({
 
                   {inviteRequired && !workspaceInviteToken && (
                     <div>
-                      <label htmlFor="auth-invite" className="block text-xs font-medium text-slate-700 mb-1.5">
+                      <label htmlFor="auth-invite" className="block text-xs font-medium text-zinc-700 mb-1.5">
                         Invite code
                       </label>
                       <input
@@ -723,7 +773,7 @@ export function AuthScreen({
                         value={inviteCode}
                         onChange={(e) => setInviteCode(e.target.value)}
                         placeholder="Enter workspace invite code"
-                        className="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-blue-500"
+                        className={INPUT_CLASS}
                       />
                     </div>
                   )}
@@ -731,7 +781,7 @@ export function AuthScreen({
               )}
 
               <div>
-                <label htmlFor="auth-email" className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label htmlFor="auth-email" className="block text-xs font-medium text-zinc-700 mb-1.5">
                   Email address
                 </label>
                 <input
@@ -743,13 +793,13 @@ export function AuthScreen({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-blue-500"
+                  className={INPUT_CLASS}
                 />
               </div>
 
               {mode === 'email_code' && emailCodeStep === 'verify' && (
                 <div>
-                  <label htmlFor="auth-email-login-code" className="block text-xs font-medium text-slate-700 mb-1.5">
+                  <label htmlFor="auth-email-login-code" className="block text-xs font-medium text-zinc-700 mb-1.5">
                     1-time sign-in code (from email)
                   </label>
                   <input
@@ -761,14 +811,14 @@ export function AuthScreen({
                     value={emailLoginCode}
                     onChange={(e) => setEmailLoginCode(e.target.value)}
                     placeholder="8-character code"
-                    className="w-full px-3 py-2.5 font-mono text-sm uppercase bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-blue-500"
+                    className={`${INPUT_CLASS} font-mono uppercase`}
                   />
                 </div>
               )}
 
               {mode === 'reset' && resetStep === 'confirm' && (
                 <div>
-                  <label htmlFor="auth-reset-code" className="block text-xs font-medium text-slate-700 mb-1.5">
+                  <label htmlFor="auth-reset-code" className="block text-xs font-medium text-zinc-700 mb-1.5">
                     Verification code (from email)
                   </label>
                   <input
@@ -780,7 +830,7 @@ export function AuthScreen({
                     value={resetCode}
                     onChange={(e) => setResetCode(e.target.value)}
                     placeholder="8-character code"
-                    className="w-full px-3 py-2.5 font-mono text-sm uppercase bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-blue-500"
+                    className={`${INPUT_CLASS} font-mono uppercase`}
                   />
                 </div>
               )}
@@ -788,22 +838,17 @@ export function AuthScreen({
               {mode !== 'email_code' && (mode !== 'reset' || resetStep === 'confirm') && (
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700">
-                      {mode === 'reset' ? 'New password' : 'Password'}{' '}
+                    <label htmlFor="auth-password" className="block text-xs font-medium text-zinc-700">
+                      {mode === 'reset' ? 'New password' : 'Password'}
                       {(mode === 'register' || mode === 'reset') && (
-                        <span className="text-slate-500">(minimum 8 characters)</span>
+                        <span className="font-normal text-zinc-400"> (min. 8 characters)</span>
                       )}
                     </label>
                     {mode === 'login' && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setMode('reset');
-                          setResetStep('request');
-                          setError(null);
-                          setNotice(null);
-                        }}
-                        className="text-xs text-slate-600 hover:text-slate-900 underline underline-offset-2"
+                        onClick={() => switchMode('reset')}
+                        className="text-xs text-zinc-500 hover:text-[#0D0F12] transition-colors"
                       >
                         Forgot password?
                       </button>
@@ -820,13 +865,13 @@ export function AuthScreen({
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full px-3 py-2.5 pr-10 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-blue-500"
+                      className={`${INPUT_CLASS} pr-10`}
                     />
                     <button
                       type="button"
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
                       onClick={() => setShowPassword((v) => !v)}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-8 h-8 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200 transition-colors"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-8 h-8 rounded-md text-zinc-400 hover:text-[#0D0F12] hover:bg-zinc-100 transition-colors"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -835,7 +880,7 @@ export function AuthScreen({
               )}
 
               {(mode === 'reset' || mode === 'email_code') && !emailConfigured && (
-                <div className="p-3 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg">
+                <div className="p-3 text-xs text-amber-900 bg-amber-50/70 border border-amber-200 rounded-md leading-relaxed">
                   Email sign-in is not enabled on this server yet. Use your password or saved Personal Access Key to sign in.
                 </div>
               )}
@@ -843,13 +888,13 @@ export function AuthScreen({
           )}
 
           {notice && (
-            <div role="status" className="p-3 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg">
+            <div role="status" className="p-3 text-xs text-zinc-800 bg-zinc-50 border border-zinc-300 rounded-md">
               {notice}
             </div>
           )}
 
           {error && (
-            <div role="alert" className="p-3 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg">
+            <div role="alert" className="p-3 text-xs text-red-700 bg-red-50/70 border border-red-200 rounded-md">
               {error}
             </div>
           )}
@@ -857,74 +902,92 @@ export function AuthScreen({
           <button
             type="submit"
             disabled={loading || ((mode === 'email_code' || mode === 'reset') && !emailConfigured)}
-            className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 shadow-xs disabled:opacity-50 rounded-lg transition-colors min-h-[42px]"
+            className="w-full h-11 inline-flex items-center justify-center px-4 text-[13px] font-medium text-white bg-[#0D0F12] hover:bg-zinc-800 disabled:opacity-50 rounded-md transition-colors"
           >
-            <span>
-              {loading
-                ? 'Authenticating...'
-                : mode === 'access_key'
-                ? 'Sign in with Access Key'
-                : mode === 'email_code'
-                ? emailCodeStep === 'request'
-                  ? 'Email me a 1-time code'
-                  : 'Verify code & sign in'
-                : mode === 'register'
-                ? 'Create workspace & continue'
-                : mode === 'reset'
-                ? resetStep === 'request'
-                  ? 'Send verification code'
-                  : 'Reset password'
-                : 'Sign in'}
-            </span>
-            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            {loading
+              ? 'Authenticating...'
+              : mode === 'access_key'
+              ? 'Sign in with Access Key'
+              : mode === 'email_code'
+              ? emailCodeStep === 'request'
+                ? 'Send 1-time code'
+                : 'Verify code & sign in'
+              : mode === 'register'
+              ? 'Create workspace'
+              : mode === 'reset'
+              ? resetStep === 'request'
+                ? 'Send verification code'
+                : 'Reset password'
+              : 'Sign in'}
           </button>
 
           {mode === 'email_code' && (
-            <div className="flex items-center justify-between text-xs text-slate-600">
+            <div className="flex items-center justify-between text-xs text-zinc-500 pt-1">
               <button
                 type="button"
                 onClick={() => setEmailCodeStep(emailCodeStep === 'request' ? 'verify' : 'request')}
-                className="hover:text-slate-900 underline underline-offset-2"
+                className="hover:text-[#0D0F12] transition-colors"
               >
                 {emailCodeStep === 'request' ? 'Already have a code?' : 'Request a new code'}
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError(null);
-                  setNotice(null);
-                }}
-                className="hover:text-slate-900 underline underline-offset-2"
+                onClick={() => switchMode('login')}
+                className="hover:text-[#0D0F12] transition-colors"
               >
-                Sign in with password instead
+                Use password instead
               </button>
             </div>
           )}
 
           {mode === 'reset' && (
-            <div className="flex items-center justify-between text-xs text-slate-600">
+            <div className="flex items-center justify-between text-xs text-zinc-500 pt-1">
               <button
                 type="button"
                 onClick={() => setResetStep(resetStep === 'request' ? 'confirm' : 'request')}
-                className="hover:text-slate-900 underline underline-offset-2"
+                className="hover:text-[#0D0F12] transition-colors"
               >
                 {resetStep === 'request' ? 'Already have a code?' : 'Request a new code'}
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError(null);
-                  setNotice(null);
-                }}
-                className="hover:text-slate-900 underline underline-offset-2"
+                onClick={() => switchMode('login')}
+                className="hover:text-[#0D0F12] transition-colors"
               >
                 Back to sign in
               </button>
             </div>
           )}
         </form>
+
+        {/* Clean mode switcher footer */}
+        {mode !== 'reset' && (
+          <div className="mt-6 pt-5 border-t border-zinc-200 text-center text-xs text-zinc-500">
+            {mode === 'register' ? (
+              <>
+                Already have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('login')}
+                  className="font-medium text-[#0D0F12] hover:underline underline-offset-2"
+                >
+                  Sign in
+                </button>
+              </>
+            ) : (
+              <>
+                New to {appName}?{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('register')}
+                  className="font-medium text-[#0D0F12] hover:underline underline-offset-2"
+                >
+                  Create account
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* One-time Personal Access Key reveal modal on registration */}
@@ -935,17 +998,21 @@ export function AuthScreen({
           aria-modal="true"
           aria-labelledby="created-access-key-title"
         >
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 space-y-4 shadow-xl text-slate-900">
+          <div className="w-full max-w-md bg-white border border-zinc-200 rounded-md p-6 space-y-4 text-[#0D0F12]">
             <div className="space-y-1">
-              <h2 id="created-access-key-title" className="text-base font-semibold text-slate-900">
+              <h2
+                id="created-access-key-title"
+                className="text-base font-semibold tracking-[-0.01em] text-[#0D0F12]"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
                 Save your Personal Access Key
               </h2>
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <p className="text-xs text-zinc-600 leading-relaxed">
                 Your workspace is ready. Save this one-time key so you can always sign back in quickly using the Access Key tab.
               </p>
             </div>
-            <div className="flex items-center justify-between gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200">
-              <code className="font-mono text-xs break-all text-slate-900">
+            <div className="flex items-center justify-between gap-2 p-3 rounded-md bg-zinc-50 border border-zinc-200">
+              <code className="font-mono text-xs break-all text-[#0D0F12]">
                 {createdKeyModal.accessKey}
               </code>
               <button
@@ -954,9 +1021,9 @@ export function AuthScreen({
                   void navigator.clipboard?.writeText(createdKeyModal.accessKey);
                   setCreatedKeyModal((prev) => (prev ? { ...prev, copied: true } : prev));
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-md hover:bg-white shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-white border border-zinc-300 rounded-md hover:bg-zinc-50 shrink-0 transition-colors"
               >
-                {createdKeyModal.copied ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
+                {createdKeyModal.copied ? <Check className="w-3.5 h-3.5 text-[#0D0F12]" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{createdKeyModal.copied ? 'Copied' : 'Copy'}</span>
               </button>
             </div>
@@ -967,7 +1034,7 @@ export function AuthScreen({
                 setCreatedKeyModal(null);
                 onAuthenticated(usr);
               }}
-              className="w-full py-2.5 px-4 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 shadow-xs rounded-lg transition-colors"
+              className="w-full h-11 px-4 text-[13px] font-medium text-white bg-[#0D0F12] hover:bg-zinc-800 rounded-md transition-colors"
             >
               Continue to workspace
             </button>
